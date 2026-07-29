@@ -25,7 +25,9 @@ class TaskStore:
     """
 
     def __init__(self) -> None:
-        self._tasks: list[Task] = list(SEED_TASKS)
+        self._tasks: list[Task] = []
+        self._next_id: int = 1
+        self.reset()
 
     def list_all(self) -> list[Task]:
         """Return every task, oldest id first."""
@@ -59,24 +61,14 @@ class TaskStore:
 
         return list(results)
 
-    def stats(self) -> dict[str, int]:
-        """Count tasks by state - the server computing, not just storing."""
-        done_count = sum(1 for task in self._tasks if task.done)
-        total = len(self._tasks)
-        return {"total": total, "done": done_count, "open": total - done_count}
-
-    def reset(self) -> list[Task]:
-        """Throw everything away and restore the three seed tasks."""
-        self._tasks = list(SEED_TASKS)
-        return self.list_all()
-
     def get(self, task_id: int) -> Task | None:
         """Return one task, or None when no task carries that id."""
         return next((task for task in self._tasks if task.id == task_id), None)
 
     def add(self, title: str) -> Task:
-        """Create a task with the next free id and return it."""
-        task = Task(id=self._next_id(), title=title, done=False)
+        """Create a task with the next id and return it."""
+        task = Task(id=self._next_id, title=title, done=False)
+        self._next_id += 1
         self._tasks.append(task)
         return task
 
@@ -101,6 +93,18 @@ class TaskStore:
         """Drop a task from the list."""
         del self._tasks[self._index_of(task.id)]
 
+    def stats(self) -> dict[str, int]:
+        """Count tasks by state - the server computing, not just storing."""
+        done_count = sum(1 for task in self._tasks if task.done)
+        total = len(self._tasks)
+        return {"total": total, "done": done_count, "open": total - done_count}
+
+    def reset(self) -> list[Task]:
+        """Throw everything away and restore the three seed tasks."""
+        self._tasks = list(SEED_TASKS)
+        self._next_id = max(task.id for task in SEED_TASKS) + 1
+        return self.list_all()
+
     def _index_of(self, task_id: int) -> int:
         """Position of a task in the list, found by id rather than value.
 
@@ -108,17 +112,6 @@ class TaskStore:
         if two tasks ever happened to share a title and done flag.
         """
         return next(i for i, task in enumerate(self._tasks) if task.id == task_id)
-
-    def _next_id(self) -> int:
-        """One above the highest id in use, so ids never collide.
-
-        Using max() rather than len() matters: after deleting task 3 from
-        [1, 2, 3], len() would hand out id 3 again and resurrect a
-        deleted task's identity.
-        """
-        if not self._tasks:
-            return 1
-        return max(task.id for task in self._tasks) + 1
 
 
 # One store shared by the whole process. Importing this module twice still

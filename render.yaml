@@ -1,0 +1,15 @@
+# One-click deploy config for Render (https://render.com) - free tier, no card.
+# Render reads this file automatically when you create a Blueprint from the repo.
+services:
+  - type: web
+    name: task-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # $PORT is supplied by Render; binding 0.0.0.0 makes the app reachable
+    # from outside the container.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.1"
