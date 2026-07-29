@@ -1,15 +1,16 @@
-"""Stage 3 - Create: POST a new task.
+"""Stage 4 - The complete CRUD API.
 
-The server assigns the id and sets done to false. The client only gets
-to choose the title, and even that is checked before it is trusted.
+Create, Read, Update, Delete - all five task endpoints, all on an
+in-memory list. Every backend you will ever work on is this shape,
+wearing more clothes.
 
 Run it:  uvicorn app.main:app --reload
 """
 
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Response, status
 
 from app.errors import register_error_handlers, task_not_found
-from app.models import Task, TaskCreate
+from app.models import Task, TaskCreate, TaskUpdate
 from app.store import store
 
 API_VERSION = "1.0"
@@ -57,3 +58,22 @@ def create_task(payload: TaskCreate) -> Task:
     rejects it first, and the validation handler turns that into 400.
     """
     return store.add(payload.title)
+
+
+@app.put("/tasks/{task_id}", response_model=Task)
+def update_task(task_id: int, payload: TaskUpdate) -> Task:
+    """Update a task's title and/or done flag and return the new version."""
+    task = store.get(task_id)
+    if task is None:
+        raise task_not_found(task_id)
+    return store.replace(task, payload.title, payload.done)
+
+
+@app.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(task_id: int) -> Response:
+    """Delete a task. 204 means "it worked, and there is nothing to say"."""
+    task = store.get(task_id)
+    if task is None:
+        raise task_not_found(task_id)
+    store.remove(task)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

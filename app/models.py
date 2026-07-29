@@ -4,7 +4,9 @@ Pydantic is what lets FastAPI validate incoming JSON *and* describe it in
 the OpenAPI spec at the same time. One definition, two jobs.
 """
 
-from pydantic import BaseModel, Field, field_validator
+from typing import Self
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 MAX_TITLE_LENGTH = 200
 
@@ -52,3 +54,34 @@ class TaskCreate(BaseModel):
     _validate_title = field_validator("title")(_clean_title)
 
     model_config = {"json_schema_extra": {"example": {"title": "Buy milk"}}}
+
+
+class TaskUpdate(BaseModel):
+    """What a client may send to PUT /tasks/{id}.
+
+    Both fields are optional so you can flip `done` without retyping the
+    title - but sending neither is meaningless, so an empty body is
+    rejected as 400 rather than silently doing nothing.
+    """
+
+    title: str | None = Field(
+        None,
+        max_length=MAX_TITLE_LENGTH,
+        description="New title. Omit to leave it unchanged.",
+    )
+    done: bool | None = Field(
+        None,
+        description="New done flag. Omit to leave it unchanged.",
+    )
+
+    _validate_title = field_validator("title")(_clean_title)
+
+    @model_validator(mode="after")
+    def _require_at_least_one_field(self) -> Self:
+        if self.title is None and self.done is None:
+            raise ValueError("provide at least one of 'title' or 'done'")
+        return self
+
+    model_config = {
+        "json_schema_extra": {"example": {"title": "Buy oat milk", "done": True}}
+    }

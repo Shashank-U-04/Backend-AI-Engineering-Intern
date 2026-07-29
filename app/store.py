@@ -41,6 +41,35 @@ class TaskStore:
         self._tasks.append(task)
         return task
 
+    def replace(self, task: Task, title: str | None, done: bool | None) -> Task:
+        """Swap a task for an updated copy and return the new version.
+
+        `model_copy` builds a new Task rather than editing the old one,
+        so anything still holding the previous object keeps seeing the
+        value it was handed.
+        """
+        changes: dict[str, object] = {}
+        if title is not None:
+            changes["title"] = title
+        if done is not None:
+            changes["done"] = done
+
+        updated = task.model_copy(update=changes)
+        self._tasks[self._index_of(task.id)] = updated
+        return updated
+
+    def remove(self, task: Task) -> None:
+        """Drop a task from the list."""
+        del self._tasks[self._index_of(task.id)]
+
+    def _index_of(self, task_id: int) -> int:
+        """Position of a task in the list, found by id rather than value.
+
+        Matching on id (not on the whole object) keeps this correct even
+        if two tasks ever happened to share a title and done flag.
+        """
+        return next(i for i, task in enumerate(self._tasks) if task.id == task_id)
+
     def _next_id(self) -> int:
         """One above the highest id in use, so ids never collide.
 
