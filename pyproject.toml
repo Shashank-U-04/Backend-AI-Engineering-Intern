@@ -1,5 +1,10 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Put the project root on sys.path so `from app.main import app` resolves.
+# Without this, plain `pytest` fails while `python -m pytest` succeeds, because
+# only the latter adds the working directory - which is exactly how this broke
+# in CI after passing locally.
+pythonpath = ["."]
 addopts = "-q --cov=app --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
