@@ -1,16 +1,15 @@
-"""Stage 2 - Read: list every task, or fetch one by id.
+"""Stage 3 - Create: POST a new task.
 
-The "database" is a list in app/store.py. Asking for an id that isn't
-there returns 404 with a JSON error, never an empty 200 - status codes
-are how machines read your answers.
+The server assigns the id and sets done to false. The client only gets
+to choose the title, and even that is checked before it is trusted.
 
 Run it:  uvicorn app.main:app --reload
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 
 from app.errors import register_error_handlers, task_not_found
-from app.models import Task
+from app.models import Task, TaskCreate
 from app.store import store
 
 API_VERSION = "1.0"
@@ -48,3 +47,13 @@ def get_task(task_id: int) -> Task:
     if task is None:
         raise task_not_found(task_id)
     return task
+
+
+@app.post("/tasks", response_model=Task, status_code=status.HTTP_201_CREATED)
+def create_task(payload: TaskCreate) -> Task:
+    """Create a task and return it with 201 and its brand new id.
+
+    A missing or blank title never reaches this function - Pydantic
+    rejects it first, and the validation handler turns that into 400.
+    """
+    return store.add(payload.title)

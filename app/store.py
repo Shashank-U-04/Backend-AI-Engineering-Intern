@@ -35,6 +35,23 @@ class TaskStore:
         """Return one task, or None when no task carries that id."""
         return next((task for task in self._tasks if task.id == task_id), None)
 
+    def add(self, title: str) -> Task:
+        """Create a task with the next free id and return it."""
+        task = Task(id=self._next_id(), title=title, done=False)
+        self._tasks.append(task)
+        return task
+
+    def _next_id(self) -> int:
+        """One above the highest id in use, so ids never collide.
+
+        Using max() rather than len() matters: after deleting task 3 from
+        [1, 2, 3], len() would hand out id 3 again and resurrect a
+        deleted task's identity.
+        """
+        if not self._tasks:
+            return 1
+        return max(task.id for task in self._tasks) + 1
+
 
 # One store shared by the whole process. Importing this module twice still
 # yields the same object, so every request sees the same tasks.
