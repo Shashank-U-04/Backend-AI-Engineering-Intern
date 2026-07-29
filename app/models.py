@@ -23,6 +23,18 @@ def _clean_title(value: str) -> str:
     return cleaned
 
 
+class ErrorResponse(BaseModel):
+    """The single error shape this API speaks.
+
+    Declaring it as a model means Swagger UI shows clients exactly what a
+    400 or 404 body looks like, instead of leaving them to guess.
+    """
+
+    error: str = Field(..., description="Human-readable description of what went wrong.")
+
+    model_config = {"json_schema_extra": {"example": {"error": "Task 99 not found"}}}
+
+
 class Task(BaseModel):
     """A single to-do item, exactly as the API returns it."""
 
