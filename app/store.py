@@ -31,6 +31,45 @@ class TaskStore:
         """Return every task, oldest id first."""
         return list(self._tasks)
 
+    def query(
+        self,
+        done: bool | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Task]:
+        """Filter, search and paginate the list - in that order.
+
+        Order matters: paginating first and filtering second would give
+        you "page 1 of everything, minus the bits you didn't want",
+        which is not page 1 of anything.
+        """
+        results = self._tasks
+
+        if done is not None:
+            results = [task for task in results if task.done is done]
+
+        if search:
+            needle = search.strip().lower()
+            results = [task for task in results if needle in task.title.lower()]
+
+        results = results[offset:]
+        if limit is not None:
+            results = results[:limit]
+
+        return list(results)
+
+    def stats(self) -> dict[str, int]:
+        """Count tasks by state - the server computing, not just storing."""
+        done_count = sum(1 for task in self._tasks if task.done)
+        total = len(self._tasks)
+        return {"total": total, "done": done_count, "open": total - done_count}
+
+    def reset(self) -> list[Task]:
+        """Throw everything away and restore the three seed tasks."""
+        self._tasks = list(SEED_TASKS)
+        return self.list_all()
+
     def get(self, task_id: int) -> Task | None:
         """Return one task, or None when no task carries that id."""
         return next((task for task in self._tasks if task.id == task_id), None)

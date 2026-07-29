@@ -12,7 +12,9 @@ Run it:  uvicorn app.main:app --reload
 Docs:    http://localhost:8000/docs
 """
 
-from fastapi import FastAPI, Response, status
+from typing import Annotated
+
+from fastapi import FastAPI, Query, Response, status
 
 from app.errors import register_error_handlers, task_not_found
 from app.models import ErrorResponse, Task, TaskCreate, TaskUpdate
@@ -33,6 +35,7 @@ Every error comes back as `{"error": "..."}` with a meaningful status code.
 TAGS_METADATA = [
     {"name": "meta", "description": "Service identity and health checks."},
     {"name": "tasks", "description": "Full CRUD over the to-do list."},
+    {"name": "extras", "description": "Counting and reseeding - the optional stage."},
 ]
 
 # Reusable response documentation, so Swagger shows the error shape
@@ -82,12 +85,33 @@ def health() -> dict[str, str]:
     "/tasks",
     response_model=list[Task],
     tags=["tasks"],
-    summary="List every task",
-    response_description="All tasks currently in memory.",
+    summary="List tasks, with optional filtering and paging",
+    response_description="The tasks matching your filters.",
 )
-def list_tasks() -> list[Task]:
-    """Return the whole to-do list."""
-    return store.list_all()
+def list_tasks(
+    done: Annotated[
+        bool | None,
+        Query(description="Keep only finished (`true`) or unfinished (`false`) tasks."),
+    ] = None,
+    search: Annotated[
+        str | None,
+        Query(description="Keep only tasks whose title contains this text."),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        Query(ge=1, le=100, description="Maximum number of tasks to return."),
+    ] = None,
+    offset: Annotated[
+        int,
+        Query(ge=0, description="How many tasks to skip before returning any."),
+    ] = 0,
+) -> list[Task]:
+    """Return the to-do list, narrowed by whichever filters you pass.
+
+    With no query parameters this returns everything, which is fine for a
+    list of three - see the README on why real APIs stop doing that.
+    """
+    return store.query(done=done, search=search, limit=limit, offset=offset)
 
 
 @app.get(
@@ -159,3 +183,34 @@ def delete_task(task_id: int) -> Response:
         raise task_not_found(task_id)
     store.remove(task)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.get(
+    "/stats",
+    tags=["extras"],
+    summary="Count tasks by state",
+    response_description="How many tasks are total, done and still open.",
+)
+def stats() -> dict[str, int]:
+    """Return counts rather than rows.
+
+    The first endpoint here that computes an answer instead of just
+    handing back what it stored.
+    """
+    return store.stats()
+
+
+@app.post(
+    "/reset",
+    response_model=list[Task],
+    tags=["extras"],
+    summary="Restore the three seed tasks",
+    response_description="The freshly reseeded list.",
+)
+def reset() -> list[Task]:
+    """Wipe the list and put the three example tasks back.
+
+    Handy for demos, and for re-running the curl cycle from a known
+    starting point.
+    """
+    return store.reset()
