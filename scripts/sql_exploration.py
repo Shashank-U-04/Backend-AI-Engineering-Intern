@@ -26,10 +26,16 @@ sys.path.insert(0, str(ROOT))
 DATABASE = ROOT / "tasks.db"
 os.environ["TASKS_DB_PATH"] = str(DATABASE)
 
+# This script is about SQLite specifically, so it pins the backend rather
+# than inheriting whatever .env happens to say. Set before importing the
+# app, because app.store chooses its backend at import time.
+os.environ["DATABASE_URL"] = ""
+
 from fastapi.testclient import TestClient  # noqa: E402  (path set up above)
 
-from app.db import connect, init_db  # noqa: E402
+from app.db import init_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.storage.sqlite import connect  # noqa: E402
 
 client = TestClient(app)
 
