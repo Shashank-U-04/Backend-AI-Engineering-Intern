@@ -6,6 +6,18 @@ testpaths = ["tests"]
 # in CI after passing locally.
 pythonpath = ["."]
 addopts = "-q --cov=app --cov-report=term-missing --cov-fail-under=80"
+markers = [
+    "sqlite_only: asserts a SQLite storage detail; skipped on the Postgres run",
+]
 
 [tool.coverage.run]
 source = ["app"]
+# Only one storage backend is imported per run - app/store.py picks it at
+# import time - so the other would sit at 0% and drag the total under the
+# gate for reasons that say nothing about test quality.
+#
+# The inactive one is therefore omitted, and which one that is comes from
+# the environment: the default run is SQLite, so Postgres is excluded, and
+# the Postgres run sets INACTIVE_BACKEND=sqlite to flip it. Both backends
+# are measured against the same 80% floor - just in their own run.
+omit = ["app/storage/${INACTIVE_BACKEND-postgres}.py"]

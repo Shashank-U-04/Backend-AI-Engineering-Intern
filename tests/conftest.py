@@ -1,29 +1,76 @@
-"""Shared test fixtures.
+"""Shared test fixtures, and the switch that decides which backend runs.
 
-Every test gets its own empty database file in its own temporary
-directory. That is stricter than last week's "reset the list between
-tests": there is no shared state left to leak, so the suite cannot pass
-or fail depending on the order it happens to run in - and no test can
-touch the real `tasks.db` sitting in the project root.
+The suite runs against **either** storage backend without changing a
+single test:
+
+    pytest                                            # SQLite, no server
+    TEST_DATABASE_URL=postgresql://... pytest         # Postgres
+
+That is the assignment's claim turned into something executable. If the
+interface leaks - if any route or response depends on which database is
+underneath - one of these two runs fails.
+
+Import order in this file is load-bearing. `app.store` decides its
+backend at import time, so the environment has to be settled *before* the
+first `from app...` line. Everything above the imports is there for that
+reason.
 """
 
-from collections.abc import Iterator
-from pathlib import Path
+import os
 
-import pytest
-from fastapi.testclient import TestClient
+# --------------------------------------------------------------------
+# Backend selection. Must happen before importing the app.
+# --------------------------------------------------------------------
+# A developer's .env sets DATABASE_URL for normal running, which would
+# otherwise silently point the test suite at their real Postgres. Tests
+# take control of the variable and opt in explicitly instead.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
 
-from app.db import DB_PATH_ENV_VAR, init_db
-from app.main import app
+# Empty string rather than deleting the key: config.py loads .env with
+# override=False, so a key that already exists - even empty - is left
+# alone. Deleting it would let .env put it straight back.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+USING_POSTGRES = bool(TEST_DATABASE_URL)
+
+from collections.abc import Iterator  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.config import DB_PATH_ENV_VAR  # noqa: E402
+from app.db import init_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.store import store  # noqa: E402
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip SQLite-only tests when the suite is pointed at Postgres.
+
+    A handful of tests assert things that are true of SQLite specifically
+    - that a file appears on disk, that `done` is stored as 0 and 1, that
+    `sqlite_sequence` exists. They are worth keeping, and they are not
+    claims about the API, so they sit out the Postgres run rather than
+    being watered down into something that passes everywhere.
+    """
+    if not USING_POSTGRES:
+        return
+
+    skip = pytest.mark.skip(reason="SQLite-specific storage detail")
+    for item in items:
+        if "sqlite_only" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture
 def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """Point the app at a throwaway database and hand back its path.
+    """Point the SQLite backend at a throwaway file and hand back its path.
 
-    `database_path()` reads the environment on every call, so setting the
-    variable here redirects code that was imported long before this ran.
-    `monkeypatch` puts the environment back afterwards.
+    Harmless when Postgres is the active backend - nothing reads it - so
+    tests can depend on it unconditionally.
     """
     path = tmp_path / "tasks.db"
     monkeypatch.setenv(DB_PATH_ENV_VAR, str(path))
@@ -31,11 +78,32 @@ def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 @pytest.fixture
-def client(db_path: Path) -> TestClient:
-    """A test client backed by a freshly created, freshly seeded database.
+def fresh_db(db_path: Path) -> Path:
+    """A prepared, freshly seeded database with no client attached yet.
 
-    No teardown and no reset call: the database is a file in a temporary
-    directory pytest deletes for us.
+    For tests that build their own `TestClient`s - the persistence ones,
+    which simulate a restart by throwing one away and making another.
+
+    Depending on `db_path` alone is not enough, and the difference only
+    shows up on Postgres: SQLite hands every test a brand new file, so it
+    is clean by construction, while Postgres is one shared server where
+    the previous test's rows are still sitting there. `reset()` is what
+    makes these tests mean the same thing on both backends.
     """
     init_db()
+    store.reset()
+    return db_path
+
+
+@pytest.fixture
+def client(db_path: Path) -> TestClient:
+    """A test client backed by a freshly seeded, empty-of-history database.
+
+    `reset()` is what makes this work for both backends. SQLite gets a new
+    file per test and barely needs it; Postgres is one shared server, so
+    truncating and reseeding between tests is the only thing standing
+    between this suite and order-dependent failures.
+    """
+    init_db()
+    store.reset()
     return TestClient(app)

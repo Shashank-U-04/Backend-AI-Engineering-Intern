@@ -10,8 +10,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import connect, init_db
+from app.db import init_db
 from app.main import app
+from app.storage.sqlite import connect
+
+# Everything here inspects SQLite's own storage - the file on disk, the
+# PRAGMA output, the 0/1 booleans, sqlite_sequence. None of it is a claim
+# about the API, so the Postgres run skips the module rather than pretending
+# these are cross-backend truths.
+pytestmark = pytest.mark.sqlite_only
 
 
 def test_starting_the_app_creates_the_database(db_path: Path) -> None:
