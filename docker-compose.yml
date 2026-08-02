@@ -53,6 +53,28 @@ services:
       retries: 20
       start_period: 5s
 
+  # Stretch goal, and groundwork for W4. Nothing in the API touches Redis
+  # yet - app/cache.py only pings it - so the service being down cannot
+  # affect a single request. Adding read-through caching before there is a
+  # slow query to make fast would be guessing at a design.
+  cache:
+    image: redis:7-alpine
+    container_name: task-api-cache
+    restart: unless-stopped
+
+    # No volume, on purpose. A cache is by definition data you can afford
+    # to lose - if losing it were a problem, it would be a database. This
+    # is the deliberate opposite of the postgres-data volume above, and
+    # the contrast is the point.
+    ports:
+      - "6379:6379"
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     container_name: task-api
@@ -69,10 +91,15 @@ services:
       # like this one - always wins.
       DATABASE_URL: postgresql://${POSTGRES_USER:-taskuser}:${POSTGRES_PASSWORD:-taskpass}@db:5432/${POSTGRES_DB:-tasks}
 
+      # "cache" is this compose file's Redis service name.
+      REDIS_URL: redis://cache:6379/0
+
     depends_on:
       db:
         # Wait for the healthcheck above to pass, not merely for the
         # container to exist.
+        condition: service_healthy
+      cache:
         condition: service_healthy
 
     ports:

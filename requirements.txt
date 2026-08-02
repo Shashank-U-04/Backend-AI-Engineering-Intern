@@ -10,3 +10,7 @@ psycopg[binary]==3.3.4
 # Docker the variables are passed in directly and there is no .env file
 # in the image.
 python-dotenv==1.2.2
+
+# Redis client. Nothing in the request path uses it yet - app/cache.py
+# only pings the server - but W4 will, and the plumbing is proven now.
+redis==8.1.0
