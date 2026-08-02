@@ -46,6 +46,28 @@ def test_a_created_task_is_really_written_to_the_file(db_path: Path) -> None:
     assert "Buy milk" in titles
 
 
+def test_an_update_survives_a_restart(db_path: Path) -> None:
+    init_db()
+    TestClient(app).put("/tasks/2", json={"done": True})
+
+    assert TestClient(app).get("/tasks/2").json()["done"] is True
+
+
+def test_a_delete_survives_a_restart(db_path: Path) -> None:
+    """The one that caught the in-memory version out.
+
+    Last week a deleted task came *back* after a restart, because the
+    list was rebuilt from the seed data every boot. Here, gone is gone.
+    """
+    init_db()
+    TestClient(app).delete("/tasks/1")
+
+    restarted = TestClient(app)
+
+    assert restarted.get("/tasks/1").status_code == 404
+    assert len(restarted.get("/tasks").json()) == 2
+
+
 def test_restarting_does_not_resurrect_the_seed_tasks(db_path: Path) -> None:
     """Startup must not re-seed a database that already has rows.
 

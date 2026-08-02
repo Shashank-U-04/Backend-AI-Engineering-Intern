@@ -118,6 +118,47 @@ def test_done_refuses_anything_that_is_not_0_or_1(db_path: Path) -> None:
             connection.execute("INSERT INTO tasks (title, done) VALUES ('bad', 7)")
 
 
+def test_every_task_is_timestamped_on_insert(db_path: Path) -> None:
+    """created_at/updated_at are stored but deliberately not exposed.
+
+    The API contract is still exactly `{id, title, done}` - see
+    test_read.py. Storing more than you publish is normal: adding a field
+    to a response is a change every client has to cope with, adding a
+    column is not.
+    """
+    init_db()
+
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT created_at, updated_at FROM tasks WHERE id = 1"
+        ).fetchone()
+
+    assert row["created_at"].endswith("Z")
+    assert row["updated_at"] == row["created_at"]
+
+
+def test_updating_restamps_updated_at_and_leaves_created_at_alone(
+    db_path: Path,
+) -> None:
+    """Backdate the row first, so the assertion cannot depend on timing."""
+    init_db()
+    client = TestClient(app)
+    old = "2020-01-01T00:00:00Z"
+    with connect() as connection:
+        connection.execute(
+            "UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = 1", (old, old)
+        )
+
+    client.put("/tasks/1", json={"title": "Renamed"})
+
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT created_at, updated_at FROM tasks WHERE id = 1"
+        ).fetchone()
+    assert row["created_at"] == old, "created_at is written once and never again"
+    assert row["updated_at"] > old, "updated_at moves with every change"
+
+
 def test_ids_are_never_reused(db_path: Path) -> None:
     """AUTOINCREMENT, not plain INTEGER PRIMARY KEY.
 

@@ -21,7 +21,7 @@ Two rules this module follows without exception:
 
 import sqlite3
 
-from app.db import connect
+from app.db import connect, seed_if_empty
 from app.models import Task
 
 # ORDER BY cannot be a bound parameter - it is part of the query's
@@ -55,6 +55,20 @@ def _like_pattern(search: str) -> str:
     """
     escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+def _forget_the_id_counter(connection: sqlite3.Connection) -> None:
+    """Reset AUTOINCREMENT's high-water mark, if it has one yet.
+
+    `sqlite_sequence` is created lazily by SQLite the first time an
+    AUTOINCREMENT table is written to, so on a database that has never
+    had an INSERT it does not exist and querying it is an error.
+    """
+    exists = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+    ).fetchone()
+    if exists:
+        connection.execute("DELETE FROM sqlite_sequence WHERE name = 'tasks'")
 
 
 class TaskStore:
@@ -149,20 +163,75 @@ class TaskStore:
         return _to_task(row)
 
     def replace(self, task: Task, title: str | None, done: bool | None) -> Task:
-        """Update a task. Migrates to SQL in Stage 3."""
-        raise NotImplementedError("UPDATE arrives in Stage 3")
+        """Update whichever fields were supplied and return the new row.
+
+        `COALESCE(?, title)` is what makes a partial update one statement
+        instead of three: passing NULL keeps the existing value, so
+        "change only `done`" and "change only the title" are the same
+        query with a different parameter. The alternative - building the
+        SET clause from whichever keys happen to be present - is how you
+        end up formatting column names into SQL.
+
+        `updated_at` is stamped here rather than left to the caller,
+        because a timestamp the application can forget to set is a
+        timestamp that will eventually be wrong.
+        """
+        with connect() as connection:
+            connection.execute(
+                """
+                UPDATE tasks
+                   SET title      = COALESCE(?, title),
+                       done       = COALESCE(?, done),
+                       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE id = ?
+                """,
+                (title, None if done is None else int(done), task.id),
+            )
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE id = ?", (task.id,)
+            ).fetchone()
+        return _to_task(row)
 
     def remove(self, task: Task) -> None:
-        """Delete a task. Migrates to SQL in Stage 3."""
-        raise NotImplementedError("DELETE arrives in Stage 3")
+        """Delete a row.
+
+        The route has already confirmed the task exists, so this does not
+        need to check `rowcount` to tell 404 from success.
+        """
+        with connect() as connection:
+            connection.execute("DELETE FROM tasks WHERE id = ?", (task.id,))
 
     def stats(self) -> dict[str, int]:
-        """Count tasks by state. Migrates to SQL in Stage 3."""
-        raise NotImplementedError("COUNT arrives in Stage 3")
+        """Count tasks by state, in the database rather than in Python.
+
+        The in-memory version pulled every task across the boundary just
+        to count them. This sends one statement and gets back two
+        numbers - the same answer without moving the rows.
+
+        `SUM(done)` works precisely because done is 0 or 1. On an empty
+        table SUM returns NULL rather than 0, hence the COALESCE.
+        """
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done FROM tasks"
+            ).fetchone()
+
+        total, done = row["total"], row["done"]
+        return {"total": total, "done": done, "open": total - done}
 
     def reset(self) -> list[Task]:
-        """Restore the seed tasks. Migrates to SQL in Stage 3."""
-        raise NotImplementedError("Reseeding arrives in Stage 3")
+        """Empty the table and put the three example tasks back.
+
+        Deleting the rows is not enough on its own: AUTOINCREMENT
+        remembers the highest id it ever issued in a table called
+        `sqlite_sequence`, so without clearing that too, a "reset"
+        database would start its examples at id 7 instead of 1.
+        """
+        with connect() as connection:
+            connection.execute("DELETE FROM tasks")
+            _forget_the_id_counter(connection)
+            seed_if_empty(connection)
+        return self.list_all()
 
 
 # One store shared by the whole process - but now it is a stateless
