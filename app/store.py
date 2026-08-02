@@ -125,8 +125,28 @@ class TaskStore:
         return _to_task(row) if row else None
 
     def add(self, title: str) -> Task:
-        """Create a task. Migrates to SQL in Stage 2."""
-        raise NotImplementedError("INSERT arrives in Stage 2")
+        """Insert a task and return it, id included.
+
+        Note what is *not* here: no id counter. Last week this class had
+        to track `_next_id` itself and be careful never to reuse a value.
+        Now the column is AUTOINCREMENT and the database owns that
+        problem - including keeping it correct if two requests insert at
+        the same moment, which the counter never really did.
+
+        `lastrowid` is the id the INSERT just assigned. Reading the row
+        back on the same connection means the returned task is what is
+        actually stored, defaults and all, rather than what I hoped was
+        stored.
+        """
+        with connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO tasks (title, done) VALUES (?, 0)",
+                (title,),
+            )
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        return _to_task(row)
 
     def replace(self, task: Task, title: str | None, done: bool | None) -> Task:
         """Update a task. Migrates to SQL in Stage 3."""
