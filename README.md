@@ -5,23 +5,32 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A small REST API that manages a to-do list — create, read, update and delete tasks —
-with interactive Swagger documentation at `/docs` and a **SQLite** database behind it.
+with interactive Swagger documentation at `/docs`, and a storage layer that has now
+been swapped twice without the API noticing.
 
 Built for **FlyRank Internship · Backend AI Engineering**
-· Week 2 · Assignment BE-01 (CRUD)
-· Week 3 · Assignment A1 (database).
+· Assignment BE-01 (CRUD, in-memory)
+· Assignment A1 (SQLite)
+· Assignment A3 (Postgres in Docker).
 
-Week 3 replaced the in-memory list with a real database. **Not one endpoint
-changed.** Same URLs, same request bodies, same responses, same status codes — the
-entire Week 2 test suite still passes, unedited. The only difference a client can
-observe is that the data is [still there after a restart](#the-mortality-experiment).
+```bash
+docker compose up     # API + Postgres, one command
+```
+
+The same five endpoints have now run on **a Python list, a SQLite file, and a
+Postgres server**. Across all three: same URLs, same request bodies, same
+responses, same status codes. `app/main.py` has not been edited since the SQLite
+assignment — [`git` says so](#what-changed-and-what-did-not), and the same test
+suite passes against both remaining backends.
 
 ---
 
 ## Contents
 
 - [Quick start](#quick-start) · [Endpoints](#endpoints) · [Status codes](#status-codes)
-- [**The database**](#the-database) · [Exploring it with SQL](#exploring-it-with-sql)
+- [**Running the stack**](#running-the-stack-docker--postgres) · [**What changed and what did not**](#what-changed-and-what-did-not) · [**Proving persistence**](#proving-persistence)
+- [Redis](#redis-present-but-deliberately-idle) · [Does the index help?](#does-the-index-actually-help)
+- [The database](#the-database) · [Exploring it with SQL](#exploring-it-with-sql)
 - [Swagger UI](#swagger-ui) · [curl output](#curl--i-output) · [Tests](#tests)
 - [How it is built](#how-it-is-built) · [Deploy](#deploy)
 - [The mortality experiment](#the-mortality-experiment) · [Why real APIs paginate](#why-real-apis-never-return-everything)
@@ -141,6 +150,239 @@ change every existing client has to cope with.
 returns the same `{"error": "..."}` envelope. FastAPI's default is `{"detail": ...}`
 with `422` for validation failures; both are reshaped centrally in
 [`app/errors.py`](app/errors.py) so no route handler has to remember it.
+
+---
+
+## Running the stack (Docker + Postgres)
+
+```bash
+cp .env.example .env     # once
+docker compose up
+```
+
+That is the whole thing. It starts two containers — the API on
+**http://localhost:8000** and Postgres on **5432** — creates the schema, seeds the
+three example tasks, and puts the data on a volume that outlives both.
+
+Before this assignment, "run the project" meant: install Python, install the
+dependencies, install a database server, create a role, create a database, apply a
+schema, then start the app. It is now three words, and they are the same three
+words on any machine with Docker.
+
+| | |
+|---|---|
+| `docker compose up` | Start everything. Add `-d` to get your terminal back. |
+| `docker compose down` | Stop and delete the containers. **The data survives** — it is on a volume. |
+| `docker compose down -v` | Also delete the volume. *This is the one that loses your data.* |
+| `docker compose logs -f app` | Follow the API logs. |
+| `docker compose exec db psql -U taskuser -d tasks` | A SQL prompt inside the database. |
+
+Three containers come up: the API, Postgres, and a [Redis](#redis-present-but-deliberately-idle)
+that nothing reads from yet.
+
+### Configuration lives in `.env`, not in the code
+
+`.env` is **gitignored**. [`.env.example`](.env.example) is committed with the same
+keys and throwaway values, so a clone can see what to set without being handed my
+credentials. The shape of the configuration is public; the values are not.
+
+One variable decides everything:
+
+```bash
+DATABASE_URL=postgresql://taskuser:taskpass@db:5432/tasks
+```
+
+Set it and the app talks to Postgres. Leave it unset and it falls back to the
+SQLite file from the previous assignment, which needs no server at all — which is
+why `uvicorn app.main:app` still works with no Docker anywhere, and why the test
+suite can run in CI without a database.
+
+> The password in `.env.example` is a throwaway for a database that only ever
+> listens on a local Docker network. It would be indefensible in production, where
+> these would come from a secret manager and never touch a file. The habit worth
+> keeping is the one the file demonstrates: **the application reads its credentials
+> from the environment and has no idea what they are.**
+
+### Why the app waits for the database
+
+`depends_on` alone would not be enough. Postgres accepts TCP connections for a
+moment before it will answer queries, so the app can win that race, fail its first
+connection and exit. The compose file gives the database a `pg_isready`
+healthcheck and makes the app wait for `condition: service_healthy` — "started" is
+not "ready".
+
+---
+
+## What changed, and what did not
+
+The assignment asks me to say this honestly, so here it is, checked rather than
+asserted:
+
+```bash
+$ git diff <the SQLite assignment>..HEAD --stat -- app/main.py app/models.py app/errors.py
+$                                     # no output: not one line changed
+```
+
+| | Status |
+|---|---|
+| `app/main.py` — every route, status code, response shape | **untouched** |
+| `app/models.py` — the Task/TaskCreate/TaskUpdate contract | **untouched** |
+| `app/errors.py` — the `{"error": ...}` envelope | **untouched** |
+| `app/store.py` | rewritten — but into *four lines that pick a backend* |
+| `app/repository.py`, `app/storage/`, `app/config.py`, `db/init.sql` | new |
+
+**The honest caveats**, because "nothing changed" is never quite true:
+
+1. **`app/db.py` still exists but is now a three-line dispatcher.** It used to hold
+   the SQLite schema and connection logic; that moved to `app/storage/sqlite.py`.
+   It survives as a facade purely so `main.py`'s `from app.db import init_db` line
+   did not have to change. That is a deliberate choice to make the "routes
+   unchanged" claim literal rather than approximate — a reviewer is entitled to
+   call it a thin shim, and it is.
+2. **The old SQLite backend was kept, not deleted.** The assignment says "swap it
+   in", and Postgres *is* what runs. But an interface with one implementation is a
+   claim, not a proof; two implementations passing the same tests is the proof.
+   It also keeps CI runnable without a database and keeps `uvicorn` a true
+   one-command start.
+3. **Tests did change** — a fixture had to start resetting the database between
+   tests. Not a change to the service, and worth reading about
+   [below](#the-bug-the-second-backend-found).
+
+The layering that made this cheap was built in the previous assignment:
+
+```
+main.py    knows about HTTP.        Never imports a database driver.
+store.py   picks a backend.         Four lines.
+storage/   knows about SQL.         Never imports fastapi.
+```
+
+---
+
+## Proving persistence
+
+The requirement is that data survives an app **and** container restart, and that
+the README says how I checked. I checked it from a genuinely clean slate — the
+transcript below is real output, condensed:
+
+```console
+$ docker compose down -v          # destroy everything, volume included
+$ docker compose up -d
+backend in container : postgres
+seeded tasks         : [1 "Read the Week 2 brief", 2 "Build the CRUD API", 3 "Publish it to GitHub"]
+identity sequence    : 3
+
+$ curl -X POST .../tasks -d '{"title":"Survives the container"}'   -> {"id":4,...}
+$ curl -X POST .../tasks -d '{"title":"Also survives"}'            -> {"id":5,...}
+$ curl -X DELETE .../tasks/2                                       -> 204
+
+# 1. restart the APP container only
+$ docker compose restart app
+   -> ids 1, 3, 4, 5.  Both new rows there, the deleted one still gone.
+
+# 2. destroy BOTH containers, keep the volume
+$ docker compose down            # containers now running: 0
+$ docker compose up -d
+   -> ids 1, 3, 4, 5.  Identical.
+$ curl -i .../tasks/2            -> 404      (deleted before the restart, still deleted)
+
+# 3. the control: remove the volume too
+$ docker compose down -v && docker compose up -d
+   -> ids 1, 2, 3.  Back to the seed data.
+```
+
+Step 3 is the part that makes the other two mean anything. Without it, "the data
+was still there" could have been the app caching, the seed logic re-running, or me
+reading a stale response. Deleting the volume and watching the data vanish proves
+the volume is what was holding it.
+
+Two further details from that run:
+
+- **`docker compose exec app python -c "from app.store import active_backend"`**
+  reports `postgres`, so the API really is on the server and not silently on its
+  SQLite fallback. Asked of the container rather than of the API, because no route
+  was given a "which database am I on" field just to make this convenient.
+- **`psql` shows the real schema** — `done` is a genuine `boolean`, `id` is
+  `generated always as identity`, timestamps are `timestamp with time zone`, and
+  both indexes from `db/init.sql` exist.
+
+All of this also runs in CI on every push: a job brings the stack up, writes a row,
+runs `docker compose down`, brings it back and asserts the row is still there.
+
+---
+
+## Redis: present, but deliberately idle
+
+The stack runs a third container, `cache`, and the app can talk to it:
+
+```console
+$ docker compose exec app python -c "from app.cache import describe; print(describe())"
+redis: PONG from redis://cache:6379/0 (server 7.4.10)
+```
+
+That ping is **all** it does, and the restraint is the point. A cache that
+nothing reads is worse than no cache: it is a service to run, a failure mode to
+handle and a source of stale answers, in exchange for nothing. W4 is where caching
+earns its place, and writing read-through logic now — before there is a slow query
+to make fast — would be guessing at a design.
+
+So [`app/cache.py`](app/cache.py) is not imported by `main.py`. No route touches
+Redis, and the API behaves identically whether Redis is running or not:
+
+```console
+$ docker compose stop cache
+$ curl -o /dev/null -w '%{http_code}' localhost:8000/tasks
+200
+```
+
+There is a test asserting exactly that, and CI stops the container and re-checks on
+every push — because "the cache is optional" is a claim that quietly stops being
+true the first time someone imports it into a route.
+
+Two smaller decisions worth naming:
+
+- **`cache` has no volume**, deliberately, in contrast to `db`. A cache is by
+  definition data you can afford to lose; if losing it were a problem it would be a
+  database.
+- **`ping()` returns `False` rather than raising** when Redis is missing or down.
+  Unset means "this feature is off", not "crash on startup" — treating a missing
+  optional dependency as fatal is how an optional dependency quietly becomes a
+  required one.
+
+---
+
+## Does the index actually help?
+
+`db/init.sql` builds two indexes. The stretch goal asks whether they earn their
+keep, so I seeded the table to **200,003 rows** and measured with
+`EXPLAIN ANALYZE`.
+
+Finding a task by title — the shape behind `GET /tasks?search=`:
+
+| | Plan | Rows examined | Time |
+|---|---|---|---|
+| Without `tasks_title_lower_idx` | Parallel Seq Scan | 200,002 | **70.035 ms** |
+| With it | Index Scan | 1 | **0.118 ms** |
+
+Roughly **590× faster**, and the gap widens as the table grows — a sequential scan
+is O(n) where the index lookup is O(log n). At three rows, which is this table's
+normal size, the index would have been pure overhead. "Add an index" is not a
+virtue, it is a trade that only pays at scale.
+
+The second index is more interesting, because **Postgres refuses to use it**.
+`tasks_done_idx` exists, and filtering on `done = true` still does a sequential
+scan — correctly, since half the rows match, and reading most of an index and then
+most of the table is worse than just reading the table. An index earns its place
+through selectivity, and a boolean that splits a table 50/50 has almost none.
+
+And the result that undercuts both: the same filter *as the API actually issues
+it*, with `ORDER BY id LIMIT 20`, runs in **0.115 ms** using nothing but the
+primary key. The `LIMIT` did more than either index, because it changed the work
+from a function of how much data exists into a function of how much the client
+asked for — which is [the pagination argument](#why-real-apis-never-return-everything)
+restated as a query plan.
+
+**[→ Full EXPLAIN ANALYZE output](docs/explain-analyze.md)**, including which of
+the two indexes I would actually keep.
 
 ---
 
@@ -319,26 +561,52 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-67 tests, 99% coverage. The suite enforces a floor of 80% and fails below it.
+79 tests, 99% coverage, enforced by a floor of 80%.
+
+**The same suite runs against both backends**, with no test edited between runs:
+
+```bash
+pytest                                                   # SQLite — no server needed
+TEST_DATABASE_URL=postgresql://... pytest                # Postgres
+```
 
 ```
-67 passed
-TOTAL  202 stmts   1 miss   99%
+79 collected
+  SQLite   : 72 passed,  7 skipped   98.76%
+  Postgres : 66 passed, 13 skipped   98.28%   (app/storage/postgres.py: 100%)
 ```
 
-Tests are grouped by the stage that introduced them: `test_meta.py`,
-`test_read.py`, `test_create.py`, `test_update_delete.py`, `test_extras.py`,
-plus `test_database.py` and `test_persistence.py` from Week 3.
+The skips are deliberate and go in both directions: a handful of tests assert
+things true of one backend specifically — that a file appears on disk, that `done`
+is stored as 0 and 1, that `sqlite_sequence` exists, that `id` is
+`GENERATED ALWAYS AS IDENTITY`. They are marked and sit out the other backend's run
+rather than being watered down into something that passes everywhere.
 
-Two things about the suite are worth more than the number:
+If the interface leaks — if any route or response depends on which database is
+underneath — one of those two runs goes red. Both run in CI on every push.
 
-- **The Week 2 tests were not edited.** Every one of them was written against a
-  Python list, and every one of them passes against SQLite. That is the assignment's
-  claim — "only the implementation changed" — checked rather than asserted.
-- **Each test gets its own database file** in a temporary directory, so there is no
-  shared state left to leak between them and no `reset()` call to remember. Stricter
-  isolation than Week 2 had, and it means the suite can never touch your real
-  `tasks.db`.
+### The bug the second backend found
+
+This is the part worth reporting. `test_a_delete_survives_a_restart` passed against
+SQLite for weeks. Against Postgres it failed immediately:
+
+```
+AssertionError: assert 3 == 2
+  where 3 = len([... {'id': 4, 'title': 'Buy milk'}])
+```
+
+`Buy milk` belongs to a *different test*. The persistence tests built their own
+clients and relied on the database being empty, which on SQLite is true by
+construction — every test gets a brand new file — and on Postgres is not, because
+it is one shared server where the previous test's rows are still sitting there.
+
+The test was never really isolated; SQLite was hiding it. That is the argument for
+running against the database you actually deploy on, in miniature: the second
+implementation did not just prove the interface held, it found a latent defect in
+the tests that the first implementation could not.
+
+Fixed with a `fresh_db` fixture that resets between tests, so the persistence tests
+now mean the same thing on both backends.
 
 CI runs the suite on Python 3.11, 3.12 and 3.13, plus a smoke job that starts the
 real server and asserts every status code in the CRUD cycle.
@@ -349,29 +617,43 @@ real server and asserts every status code in the CRUD cycle.
 
 ```
 app/
-  main.py     the five task endpoints + /stats, /reset, and the OpenAPI metadata
-  models.py   Pydantic models — one definition doing validation AND documentation
-  store.py    every SQL statement in the project, behind the same class as Week 2
-  db.py       the only file that imports sqlite3: connections, schema, seeding
-  errors.py   one JSON error shape for the whole API
-tests/        67 tests, one file per stage
-docs/         screenshots, the curl transcript, the SQL exploration
-ai-version/   Week 2 Stage 7 only — AI-generated code, quarantined from the real app
-scripts/      regenerate the curl transcript and the SQL exploration
+  main.py         the five task endpoints + /stats, /reset, and the OpenAPI metadata
+  models.py       Pydantic models — one definition doing validation AND documentation
+  repository.py   the interface every backend must satisfy
+  store.py        picks the backend from one environment variable
+  db.py           a three-line dispatcher, kept so main.py did not have to change
+  config.py       reads .env — connection strings are not code
+  errors.py       one JSON error shape for the whole API
+  storage/
+    sqlite.py     the SQLite backend (no server needed)
+    postgres.py   the Postgres backend (psycopg)
+db/
+  init.sql        the Postgres schema, in one file
+tests/            79 tests, run against both backends
+docs/             screenshots, the curl transcript, the SQL exploration
+ai-version/       Assignment BE-01 only — AI-generated code, quarantined
+scripts/          regenerate the curl transcript and the SQL exploration
 ```
 
-The layering is the point of this week:
+Two files are worth opening if you read nothing else.
 
-```
-main.py    knows about HTTP.        Never imports sqlite3.
-store.py   knows about SQL.         Never imports fastapi.
-db.py      knows about the file.    Never imports either.
+**[`app/repository.py`](app/repository.py)** is the contract. Note what is absent
+from it: no `connect`, no `commit`, no cursor, no SQL. A caller cannot tell whether
+tasks live in a file, a server, or a dictionary — and that ignorance is what makes
+the backend swappable. It is a `Protocol` rather than a base class, so the
+implementations inherit from nothing and simply have the right methods.
+
+**[`app/store.py`](app/store.py)** is the swap, and it is essentially one line:
+
+```python
+store = PostgresTaskStore() if DATABASE_URL else SqliteTaskStore()
 ```
 
-Swapping SQLite for PostgreSQL means rewriting the bottom two rows. `main.py` — every
-URL, status code and response shape — would not change, which is precisely what
-happened this week in reverse: replacing a Python list with a database changed
-`main.py` by three lines (an import, a startup hook, and one new query parameter).
+`main.py` still does `from app.store import store` and calls the same eight
+methods. It has no idea which object it got and no way to find out without going
+looking — so every route, status code and response body is identical either way,
+not because I was careful but because there is no code path by which the difference
+could reach them.
 
 Decisions worth explaining:
 
@@ -515,7 +797,21 @@ what the AI did better, what it got wrong, and what my prompt failed to specify.
 
 ## Assignment checklist
 
-### Week 3 · A1 — connecting the CRUD to a database
+### A3 — Postgres in Docker
+
+| Requirement | Status |
+|---|---|
+| Postgres runs in Docker with a volume | ✅ [`docker-compose.yml`](docker-compose.yml), named volume `postgres-data` |
+| Whole stack starts with `docker compose up` | ✅ app + db, with a healthcheck so the app waits |
+| Connection string from `.env`, gitignored | ✅ `git add .env` is refused; [`.env.example`](.env.example) is committed |
+| Table created with one SQL file | ✅ [`db/init.sql`](db/init.sql), run by Postgres on first boot *and* by the app at startup |
+| Postgres repository replacing the previous one | ✅ [`app/storage/postgres.py`](app/storage/postgres.py) behind [`app/repository.py`](app/repository.py) |
+| Service and routes unchanged — stated honestly | ✅ [above](#what-changed-and-what-did-not), including the caveats |
+| Persistence proven across app + container restart | ✅ [transcript](#proving-persistence), plus a CI job that does it on every push |
+| *Stretch:* an index, with `EXPLAIN ANALYZE` before/after | ✅ two indexes in `init.sql`; [measurement below](#does-the-index-actually-help) |
+| *Stretch:* Redis in the compose file, pinged from the app | ✅ [`app/cache.py`](app/cache.py), [below](#redis-present-but-deliberately-idle) |
+
+### A1 — connecting the CRUD to a database
 
 | Requirement | Status |
 |---|---|
