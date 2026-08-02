@@ -12,10 +12,13 @@ Run it:  uvicorn app.main:app --reload
 Docs:    http://localhost:8000/docs
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Response, status
 
+from app.db import init_db
 from app.errors import register_error_handlers, task_not_found
 from app.models import ErrorResponse, Task, TaskCreate, TaskUpdate
 from app.store import store
@@ -47,8 +50,22 @@ BAD_REQUEST = {
     400: {"model": ErrorResponse, "description": "The request body is missing or invalid."}
 }
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Prepare the database before the first request arrives.
+
+    Everything before the `yield` runs once at startup, everything after
+    it once at shutdown. Creating the schema here - rather than at import
+    time - means importing this module never has the side effect of
+    writing a file to disk.
+    """
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="Task API",
+    lifespan=lifespan,
     description=DESCRIPTION,
     version=API_VERSION,
     openapi_tags=TAGS_METADATA,

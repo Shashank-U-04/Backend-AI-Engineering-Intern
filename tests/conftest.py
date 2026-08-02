@@ -1,19 +1,39 @@
 """Shared test fixtures.
 
-The store is a single object shared by the whole process, so without a
-reset between tests a task created in one test would leak into the next
-and the suite would pass or fail depending on the order it ran in.
+Every test gets its own empty database file in its own temporary
+directory. That is stricter than last week's "reset the list between
+tests": there is no shared state left to leak, so the suite cannot pass
+or fail depending on the order it happens to run in - and no test can
+touch the real `tasks.db` sitting in the project root.
 """
+
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import DB_PATH_ENV_VAR, init_db
 from app.main import app
 from app.store import store
 
 
 @pytest.fixture
-def client() -> TestClient:
-    """A test client backed by a freshly reseeded store."""
+def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Point the app at a throwaway database and hand back its path.
+
+    `database_path()` reads the environment on every call, so setting the
+    variable here redirects code that was imported long before this ran.
+    `monkeypatch` puts the environment back afterwards.
+    """
+    path = tmp_path / "tasks.db"
+    monkeypatch.setenv(DB_PATH_ENV_VAR, str(path))
+    yield path
+
+
+@pytest.fixture
+def client(db_path: Path) -> TestClient:
+    """A test client backed by a freshly created, freshly seeded database."""
+    init_db()
     store.reset()
     return TestClient(app)
