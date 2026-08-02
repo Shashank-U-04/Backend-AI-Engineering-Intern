@@ -14,7 +14,7 @@ Docs:    http://localhost:8000/docs
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query, Response, status
 
@@ -122,13 +122,24 @@ def list_tasks(
         int,
         Query(ge=0, description="How many tasks to skip before returning any."),
     ] = 0,
+    sort: Annotated[
+        Literal["id", "title", "done", "created_at"],
+        Query(description="Which column to order by. Ties break on id."),
+    ] = "id",
 ) -> list[Task]:
     """Return the to-do list, narrowed by whichever filters you pass.
 
     With no query parameters this returns everything, which is fine for a
     list of three - see the README on why real APIs stop doing that.
+
+    `sort` is a fixed set of values rather than free text because it ends
+    up in an ORDER BY clause, which cannot be a bound parameter. Typing it
+    as a Literal means FastAPI rejects anything else with 400 before the
+    store ever sees it.
     """
-    return store.query(done=done, search=search, limit=limit, offset=offset)
+    return store.query(
+        done=done, search=search, limit=limit, offset=offset, sort=sort
+    )
 
 
 @app.get(

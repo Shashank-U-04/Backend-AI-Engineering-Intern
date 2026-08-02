@@ -34,6 +34,15 @@ def test_search_with_no_matches_returns_an_empty_list(client: TestClient) -> Non
     assert response.json() == []
 
 
+def test_search_treats_sql_wildcards_as_literal_text(client: TestClient) -> None:
+    """`%` is LIKE's "match anything", so an unescaped one matches all 3."""
+    client.post("/tasks", json={"title": "Battery at 100% charge"})
+
+    matches = client.get("/tasks", params={"search": "100%"}).json()
+
+    assert [task["title"] for task in matches] == ["Battery at 100% charge"]
+
+
 def test_limit_caps_the_number_returned(client: TestClient) -> None:
     tasks = client.get("/tasks", params={"limit": 2}).json()
 
@@ -60,6 +69,36 @@ def test_limit_below_one_is_rejected(client: TestClient) -> None:
 
 def test_negative_offset_is_rejected(client: TestClient) -> None:
     assert client.get("/tasks", params={"offset": -1}).status_code == 400
+
+
+def test_sort_by_title_is_alphabetical(client: TestClient) -> None:
+    titles = [task["title"] for task in client.get("/tasks?sort=title").json()]
+
+    assert titles == sorted(titles)
+
+
+def test_sort_by_title_ignores_case(client: TestClient) -> None:
+    """COLLATE NOCASE, or "apple" would sort after "Zebra"."""
+    client.post("/tasks", json={"title": "apple"})
+    client.post("/tasks", json={"title": "Banana"})
+
+    titles = [task["title"] for task in client.get("/tasks?sort=title").json()]
+
+    assert titles.index("apple") < titles.index("Banana")
+
+
+def test_sorting_still_respects_filters_and_paging(client: TestClient) -> None:
+    tasks = client.get("/tasks?sort=title&done=false&limit=1").json()
+
+    assert [task["title"] for task in tasks] == ["Build the CRUD API"]
+
+
+def test_an_unknown_sort_column_is_rejected(client: TestClient) -> None:
+    """The guard that keeps client text out of the ORDER BY clause."""
+    response = client.get("/tasks?sort=title;DROP TABLE tasks")
+
+    assert response.status_code == 400
+    assert client.get("/tasks").status_code == 200, "table still there"
 
 
 def test_stats_counts_by_state(client: TestClient) -> None:

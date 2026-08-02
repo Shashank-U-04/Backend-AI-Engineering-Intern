@@ -57,6 +57,21 @@ def test_invalid_body_returns_400(
     assert "error" in response.json()
 
 
+def test_a_title_full_of_sql_is_stored_not_executed(client: TestClient) -> None:
+    """The reason every value goes in as a bound `?` parameter.
+
+    If the store built its SQL with string formatting, this title would
+    end the INSERT statement and run a second one.
+    """
+    attack = "'); DROP TABLE tasks; --"
+
+    created = client.post("/tasks", json={"title": attack})
+
+    assert created.status_code == 201
+    assert created.json()["title"] == attack
+    assert len(client.get("/tasks").json()) == 4, "the table is still standing"
+
+
 def test_ids_do_not_get_reused_after_a_delete(client: TestClient) -> None:
     """Deleting the newest task must not free its id for the next one.
 
