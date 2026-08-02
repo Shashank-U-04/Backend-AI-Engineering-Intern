@@ -14,6 +14,13 @@ htmlcov
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Never bake credentials into an image. Anyone who can pull the image can
+# read every layer in it, so a copied .env is a published .env. Compose
+# passes these in as environment variables at run time instead.
+.env
+.env.*
+!.env.example
 tests
 docs
 ai-version

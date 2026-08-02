@@ -13,6 +13,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
+# The schema file. The database container runs it on first boot via a
+# compose mount, but the app applies it at startup too, so the image needs
+# its own copy.
+COPY db ./db
+
 # Run as a non-root user - containers should never default to root.
 RUN useradd --create-home --uid 1000 appuser
 

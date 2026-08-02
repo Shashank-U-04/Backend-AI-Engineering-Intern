@@ -1,0 +1,86 @@
+# The whole stack: API + database, started with one command.
+#
+#     docker compose up
+#
+# That is the assignment's requirement and it is worth being precise about
+# why it matters. Before this file, "run the project" meant: install
+# Python, install the dependencies, install and start a database, create a
+# user, create a database, apply a schema, then start the app. Now it is
+# three words, and it is the same three words on any machine with Docker.
+
+services:
+  db:
+    image: postgres:17-alpine
+    # Named rather than left to compose, so the hostname is stable and
+    # DATABASE_URL can hardcode it: inside this network, "db" resolves to
+    # this container.
+    container_name: task-api-db
+    restart: unless-stopped
+
+    # Values come from .env, with fallbacks so a fresh clone with no .env
+    # still starts. Never hardcode credentials that matter here - this
+    # file is committed.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taskuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskpass}
+      POSTGRES_DB: ${POSTGRES_DB:-tasks}
+
+    volumes:
+      # THE line that makes this assignment about persistence. Postgres
+      # writes its data to /var/lib/postgresql/data; without this, that
+      # directory lives in the container's writable layer and is destroyed
+      # along with the container. A named volume outlives
+      # `docker compose down`, so the rows survive.
+      - postgres-data:/var/lib/postgresql/data
+
+      # The official image runs anything in this directory the first time
+      # it initialises an empty data directory - and never again. Read-only
+      # because the database has no business editing my schema file.
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    # Published so you can also reach the database from the host - psql,
+    # a GUI client, or running the app with `uvicorn` outside compose.
+    ports:
+      - "5432:5432"
+
+    # "Started" is not "ready". Postgres accepts TCP connections for a
+    # moment before it will answer queries, so without this the app can
+    # win the race, fail its first connection, and exit.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskuser} -d ${POSTGRES_DB:-tasks}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  app:
+    build: .
+    container_name: task-api
+    restart: unless-stopped
+
+    environment:
+      # Host is "db", not localhost. Inside the compose network each
+      # service is reachable by its name; "localhost" in here would mean
+      # the app container itself, where nothing is listening on 5432.
+      #
+      # This is set directly rather than read from .env because the .env
+      # value points at localhost for host-side development. config.py
+      # loads .env with override=False, so a real environment variable -
+      # like this one - always wins.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-taskuser}:${POSTGRES_PASSWORD:-taskpass}@db:5432/${POSTGRES_DB:-tasks}
+
+    depends_on:
+      db:
+        # Wait for the healthcheck above to pass, not merely for the
+        # container to exist.
+        condition: service_healthy
+
+    ports:
+      - "8000:8000"
+
+volumes:
+  # Declared here, managed by Docker, and deliberately not a bind mount to
+  # a host folder: on Windows and macOS, Postgres' data directory on a
+  # bind mount hits file-permission and fsync problems that a named volume
+  # does not have.
+  postgres-data:
