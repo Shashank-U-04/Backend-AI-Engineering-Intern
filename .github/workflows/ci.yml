@@ -29,6 +29,133 @@ jobs:
       - name: Run tests with coverage
         run: pytest
 
+  postgres:
+    name: The same tests, against Postgres
+    runs-on: ubuntu-latest
+
+    # The point of this job: every test in the suite was written against
+    # SQLite, and none of them are edited here. If the repository
+    # interface leaks - if any route or response depends on which database
+    # is underneath - this job goes red while the job above stays green.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: taskuser
+          POSTGRES_PASSWORD: taskpass
+          POSTGRES_DB: tasks
+        ports:
+          - 5432:5432
+        # Without this the steps can start before Postgres answers queries.
+        options: >-
+          --health-cmd "pg_isready -U taskuser -d tasks"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run the suite against Postgres
+        env:
+          TEST_DATABASE_URL: postgresql://taskuser:taskpass@localhost:5432/tasks
+          # Flips which backend the coverage gate measures - SQLite is the
+          # one not imported in this run.
+          INACTIVE_BACKEND: sqlite
+        run: pytest
+
+  compose:
+    name: docker compose up, and persistence across a restart
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the whole stack
+        run: docker compose up --build -d
+
+      - name: Wait for the API
+        run: |
+          for _ in $(seq 1 40); do
+            curl -sf http://localhost:8000/health > /dev/null && exit 0
+            sleep 2
+          done
+          echo "API never came up"; docker compose logs; exit 1
+
+      # Asked of the running container rather than of the API, because
+      # main.py is deliberately unchanged by this assignment - no route
+      # was given a "which database am I on" field just to make this step
+      # convenient.
+      - name: The API must really be on Postgres, not the SQLite fallback
+        run: |
+          set -euo pipefail
+          backend=$(docker compose exec -T app python -c "from app.store import active_backend; print(active_backend)" | tr -d '\r')
+          test "$backend" = postgres
+          echo "Backend in the running container: $backend"
+
+      - name: Redis is up and the app can reach it
+        run: |
+          set -euo pipefail
+          docker compose exec -T app python -c "from app.cache import describe, ping; print(describe()); raise SystemExit(0 if ping() else 1)"
+
+      - name: ...and the API does not care when Redis dies
+        run: |
+          set -euo pipefail
+          docker compose stop cache
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/tasks)" = 200
+          echo "API still 200 with the cache stopped."
+          docker compose start cache
+
+      - name: Create a row
+        run: |
+          set -euo pipefail
+          curl -sf -X POST http://localhost:8000/tasks \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"Survives the container"}' > /dev/null
+          curl -s http://localhost:8000/tasks | grep -q "Survives the container"
+
+      - name: Destroy both containers, keeping the volume
+        run: docker compose down
+
+      - name: Start it all again
+        run: |
+          docker compose up -d
+          for _ in $(seq 1 40); do
+            curl -sf http://localhost:8000/health > /dev/null && break
+            sleep 2
+          done
+
+      - name: The row must still be there
+        run: |
+          set -euo pipefail
+          curl -s http://localhost:8000/tasks | grep -q "Survives the container"
+          echo "Data survived destroying and recreating both containers."
+
+      - name: Now remove the volume too - the data must be gone
+        run: |
+          set -euo pipefail
+          docker compose down -v
+          docker compose up -d
+          for _ in $(seq 1 40); do
+            curl -sf http://localhost:8000/health > /dev/null && break
+            sleep 2
+          done
+          # Back to just the three seed tasks: proof the persistence above
+          # came from the volume rather than from something being cached.
+          test "$(curl -s http://localhost:8000/stats | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])')" = 3
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
   smoke:
     name: Smoke test the running server
     runs-on: ubuntu-latest
