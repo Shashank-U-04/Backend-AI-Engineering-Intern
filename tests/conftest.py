@@ -33,6 +33,15 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
 USING_POSTGRES = bool(TEST_DATABASE_URL)
 
+# Redis gets the same treatment and for the same reason. A developer's
+# .env points REDIS_URL at localhost, which is not where Redis is when it
+# lives in a container - so inheriting it makes the ping test fail against
+# a server that was never supposed to be in scope. Opt in explicitly.
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "").strip()
+os.environ["REDIS_URL"] = TEST_REDIS_URL
+
+USING_REDIS = bool(TEST_REDIS_URL)
+
 from collections.abc import Iterator  # noqa: E402
 from pathlib import Path  # noqa: E402
 

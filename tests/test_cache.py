@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.cache import describe, ping, redis_url
+from tests.conftest import USING_REDIS
 
 
 def test_no_redis_configured_is_not_an_error() -> None:
@@ -55,8 +56,8 @@ def test_the_api_works_regardless_of_redis(client: TestClient) -> None:
 
 
 @pytest.mark.skipif(
-    not os.environ.get("REDIS_URL"),
-    reason="needs REDIS_URL pointing at a running Redis",
+    not USING_REDIS,
+    reason="needs TEST_REDIS_URL pointing at a reachable Redis",
 )
 def test_a_running_redis_answers_the_ping() -> None:
     assert ping() is True

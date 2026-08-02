@@ -53,6 +53,16 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -70,6 +80,9 @@ jobs:
           # Flips which backend the coverage gate measures - SQLite is the
           # one not imported in this run.
           INACTIVE_BACKEND: sqlite
+          # Opt the Redis ping test in, so it is exercised somewhere
+          # rather than skipped everywhere.
+          TEST_REDIS_URL: redis://localhost:6379/0
         run: pytest
 
   compose:
