@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 from app.db import DB_PATH_ENV_VAR, init_db
 from app.main import app
-from app.store import store
 
 
 @pytest.fixture
@@ -33,7 +32,10 @@ def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 @pytest.fixture
 def client(db_path: Path) -> TestClient:
-    """A test client backed by a freshly created, freshly seeded database."""
+    """A test client backed by a freshly created, freshly seeded database.
+
+    No teardown and no reset call: the database is a file in a temporary
+    directory pytest deletes for us.
+    """
     init_db()
-    store.reset()
     return TestClient(app)

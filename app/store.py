@@ -1,37 +1,76 @@
-"""The in-memory "database".
+"""The task store, now backed by SQL instead of a Python list.
 
-There is no database this week on purpose. Everything lives in a plain
-Python list inside this process, which means: fast, simple, and gone the
-moment the server stops. That last part is the whole lesson - see the
-"mortality experiment" section of the README.
+Same class, same method names, same return types as last week - the
+routes in `main.py` did not have to change a line. What changed is what
+happens inside: `list_all()` used to copy a list, and now it runs a
+SELECT.
+
+Migration in progress: reads are on SQLite (Stage 1). Writes land in
+Stages 2 and 3.
+
+Two rules this module follows without exception:
+
+1. **Values go in as parameters, never as string formatting.** Every `?`
+   below is a placeholder the database binds separately from the SQL
+   text, so a title of `'); DROP TABLE tasks; --` is stored as that
+   exact string rather than executed. f-string SQL is how injection
+   happens.
+2. **Rows are translated at the boundary.** SQLite hands back 0 and 1
+   for `done`; nothing outside this file should ever have to know that.
 """
 
+import sqlite3
+
+from app.db import connect
 from app.models import Task
 
-# The three tasks the API starts life with.
-SEED_TASKS: tuple[Task, ...] = (
-    Task(id=1, title="Read the Week 2 brief", done=True),
-    Task(id=2, title="Build the CRUD API", done=False),
-    Task(id=3, title="Publish it to GitHub", done=False),
-)
+# ORDER BY cannot be a bound parameter - it is part of the query's
+# structure, not a value - so the only safe way to let a client choose it
+# is to look their choice up in a table of clauses I wrote myself. The
+# request never reaches the SQL text.
+SORT_ORDERS: dict[str, str] = {
+    "id": "id",
+    "title": "title COLLATE NOCASE, id",
+    "done": "done, id",
+    "created_at": "created_at, id",
+}
+
+DEFAULT_SORT = "id"
+
+
+def _to_task(row: sqlite3.Row) -> Task:
+    """Turn one database row into the Task the API promises.
+
+    `bool(row["done"])` is the whole reason this function exists: the
+    column holds 0 or 1, and the JSON contract says `true`/`false`.
+    """
+    return Task(id=row["id"], title=row["title"], done=bool(row["done"]))
+
+
+def _like_pattern(search: str) -> str:
+    """Wrap a search term in wildcards, escaping the ones it contains.
+
+    Without this, searching for `100%` would have its `%` read as "match
+    anything" and quietly return every task. `_` has the same problem.
+    """
+    escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 class TaskStore:
-    """Holds tasks in memory and hands back copies, never internals.
+    """Reads and writes tasks. Holds no data of its own.
 
-    Every read returns a new list so callers cannot mutate the store by
-    accident, and every write replaces a task rather than editing it in
-    place.
+    Last week this class *was* the data - a list plus an id counter.
+    Now the data is in `tasks.db` and this object only knows how to ask
+    for it, which is why it has no `__init__`: there is nothing to
+    initialise, and two instances would behave identically.
     """
-
-    def __init__(self) -> None:
-        self._tasks: list[Task] = []
-        self._next_id: int = 1
-        self.reset()
 
     def list_all(self) -> list[Task]:
         """Return every task, oldest id first."""
-        return list(self._tasks)
+        with connect() as connection:
+            rows = connection.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+        return [_to_task(row) for row in rows]
 
     def query(
         self,
@@ -39,81 +78,73 @@ class TaskStore:
         search: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        sort: str = DEFAULT_SORT,
     ) -> list[Task]:
-        """Filter, search and paginate the list - in that order.
+        """Filter, search, sort and paginate - all of it in one statement.
 
-        Order matters: paginating first and filtering second would give
-        you "page 1 of everything, minus the bits you didn't want",
-        which is not page 1 of anything.
+        Last week this walked the list four times in Python. Now the
+        database does the work and returns only the rows that survive,
+        which is the entire argument for putting data in one: filtering a
+        million rows down to ten should not require moving a million rows
+        into the application first.
         """
-        results = self._tasks
+        conditions: list[str] = []
+        parameters: list[object] = []
 
         if done is not None:
-            results = [task for task in results if task.done is done]
+            # int(True) is 1, which is what the column actually stores.
+            conditions.append("done = ?")
+            parameters.append(int(done))
 
-        if search:
-            needle = search.strip().lower()
-            results = [task for task in results if needle in task.title.lower()]
+        if search and search.strip():
+            # LIKE is case-insensitive for ASCII in SQLite, which is the
+            # behaviour the API already promised.
+            conditions.append(r"title LIKE ? ESCAPE '\'")
+            parameters.append(_like_pattern(search.strip()))
 
-        results = results[offset:]
-        if limit is not None:
-            results = results[:limit]
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        order = SORT_ORDERS.get(sort, SORT_ORDERS[DEFAULT_SORT])
 
-        return list(results)
+        # SQLite will not accept OFFSET without LIMIT, and -1 is its
+        # documented way of saying "no limit".
+        parameters += [limit if limit is not None else -1, offset]
+
+        with connect() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM tasks{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                parameters,
+            ).fetchall()
+        return [_to_task(row) for row in rows]
 
     def get(self, task_id: int) -> Task | None:
-        """Return one task, or None when no task carries that id."""
-        return next((task for task in self._tasks if task.id == task_id), None)
+        """Return one task, or None when no row carries that id."""
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+        return _to_task(row) if row else None
 
     def add(self, title: str) -> Task:
-        """Create a task with the next id and return it."""
-        task = Task(id=self._next_id, title=title, done=False)
-        self._next_id += 1
-        self._tasks.append(task)
-        return task
+        """Create a task. Migrates to SQL in Stage 2."""
+        raise NotImplementedError("INSERT arrives in Stage 2")
 
     def replace(self, task: Task, title: str | None, done: bool | None) -> Task:
-        """Swap a task for an updated copy and return the new version.
-
-        `model_copy` builds a new Task rather than editing the old one,
-        so anything still holding the previous object keeps seeing the
-        value it was handed.
-        """
-        changes: dict[str, object] = {}
-        if title is not None:
-            changes["title"] = title
-        if done is not None:
-            changes["done"] = done
-
-        updated = task.model_copy(update=changes)
-        self._tasks[self._index_of(task.id)] = updated
-        return updated
+        """Update a task. Migrates to SQL in Stage 3."""
+        raise NotImplementedError("UPDATE arrives in Stage 3")
 
     def remove(self, task: Task) -> None:
-        """Drop a task from the list."""
-        del self._tasks[self._index_of(task.id)]
+        """Delete a task. Migrates to SQL in Stage 3."""
+        raise NotImplementedError("DELETE arrives in Stage 3")
 
     def stats(self) -> dict[str, int]:
-        """Count tasks by state - the server computing, not just storing."""
-        done_count = sum(1 for task in self._tasks if task.done)
-        total = len(self._tasks)
-        return {"total": total, "done": done_count, "open": total - done_count}
+        """Count tasks by state. Migrates to SQL in Stage 3."""
+        raise NotImplementedError("COUNT arrives in Stage 3")
 
     def reset(self) -> list[Task]:
-        """Throw everything away and restore the three seed tasks."""
-        self._tasks = list(SEED_TASKS)
-        self._next_id = max(task.id for task in SEED_TASKS) + 1
-        return self.list_all()
-
-    def _index_of(self, task_id: int) -> int:
-        """Position of a task in the list, found by id rather than value.
-
-        Matching on id (not on the whole object) keeps this correct even
-        if two tasks ever happened to share a title and done flag.
-        """
-        return next(i for i, task in enumerate(self._tasks) if task.id == task_id)
+        """Restore the seed tasks. Migrates to SQL in Stage 3."""
+        raise NotImplementedError("Reseeding arrives in Stage 3")
 
 
-# One store shared by the whole process. Importing this module twice still
-# yields the same object, so every request sees the same tasks.
+# One store shared by the whole process - but now it is a stateless
+# gateway to a file, not the data itself. Two of these would be fine.
 store = TaskStore()
