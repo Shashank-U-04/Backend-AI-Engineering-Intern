@@ -9,7 +9,7 @@ Regenerate it yourself with `bash scripts/curl-transcript.sh`.
 ```console
 $ curl -i -s -X POST http://localhost:8000/tasks -H 'Content-Type: application/json' -d '{"title":"Buy milk"}'
 HTTP/1.1 201 Created
-date: Wed, 29 Jul 2026 09:53:00 GMT
+date: Sun, 02 Aug 2026 11:57:57 GMT
 server: uvicorn
 content-length: 40
 content-type: application/json
@@ -21,7 +21,7 @@ content-type: application/json
 ```console
 $ curl -i -s http://localhost:8000/tasks
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:00 GMT
+date: Sun, 02 Aug 2026 11:57:57 GMT
 server: uvicorn
 content-length: 199
 content-type: application/json
@@ -33,7 +33,7 @@ content-type: application/json
 ```console
 $ curl -i -s http://localhost:8000/tasks/4
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:00 GMT
+date: Sun, 02 Aug 2026 11:57:57 GMT
 server: uvicorn
 content-length: 40
 content-type: application/json
@@ -45,7 +45,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X PUT http://localhost:8000/tasks/4 -H 'Content-Type: application/json' -d '{"title":"Buy oat milk"}'
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:01 GMT
+date: Sun, 02 Aug 2026 11:57:57 GMT
 server: uvicorn
 content-length: 44
 content-type: application/json
@@ -57,7 +57,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X PUT http://localhost:8000/tasks/4 -H 'Content-Type: application/json' -d '{"done":true}'
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:01 GMT
+date: Sun, 02 Aug 2026 11:57:59 GMT
 server: uvicorn
 content-length: 43
 content-type: application/json
@@ -69,7 +69,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X DELETE http://localhost:8000/tasks/4
 HTTP/1.1 204 No Content
-date: Wed, 29 Jul 2026 09:53:01 GMT
+date: Sun, 02 Aug 2026 11:57:59 GMT
 server: uvicorn
 
 
@@ -79,7 +79,7 @@ server: uvicorn
 ```console
 $ curl -i -s http://localhost:8000/tasks/4
 HTTP/1.1 404 Not Found
-date: Wed, 29 Jul 2026 09:53:02 GMT
+date: Sun, 02 Aug 2026 11:57:59 GMT
 server: uvicorn
 content-length: 28
 content-type: application/json
@@ -91,7 +91,7 @@ content-type: application/json
 ```console
 $ curl -i -s http://localhost:8000/tasks/99
 HTTP/1.1 404 Not Found
-date: Wed, 29 Jul 2026 09:53:02 GMT
+date: Sun, 02 Aug 2026 11:57:59 GMT
 server: uvicorn
 content-length: 29
 content-type: application/json
@@ -103,7 +103,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X POST http://localhost:8000/tasks -H 'Content-Type: application/json' -d '{}'
 HTTP/1.1 400 Bad Request
-date: Wed, 29 Jul 2026 09:53:02 GMT
+date: Sun, 02 Aug 2026 11:58:00 GMT
 server: uvicorn
 content-length: 41
 content-type: application/json
@@ -115,7 +115,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X POST http://localhost:8000/tasks -H 'Content-Type: application/json' -d '{"title":"   "}'
 HTTP/1.1 400 Bad Request
-date: Wed, 29 Jul 2026 09:53:02 GMT
+date: Sun, 02 Aug 2026 11:58:00 GMT
 server: uvicorn
 content-length: 63
 content-type: application/json
@@ -127,7 +127,7 @@ content-type: application/json
 ```console
 $ curl -i -s -X PUT http://localhost:8000/tasks/1 -H 'Content-Type: application/json' -d '{}'
 HTTP/1.1 400 Bad Request
-date: Wed, 29 Jul 2026 09:53:03 GMT
+date: Sun, 02 Aug 2026 11:58:00 GMT
 server: uvicorn
 content-length: 80
 content-type: application/json
@@ -139,7 +139,7 @@ content-type: application/json
 ```console
 $ curl -i -s 'http://localhost:8000/tasks?done=true'
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:03 GMT
+date: Sun, 02 Aug 2026 11:58:00 GMT
 server: uvicorn
 content-length: 54
 content-type: application/json
@@ -151,7 +151,7 @@ content-type: application/json
 ```console
 $ curl -i -s 'http://localhost:8000/tasks?search=github'
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:03 GMT
+date: Sun, 02 Aug 2026 11:58:01 GMT
 server: uvicorn
 content-length: 54
 content-type: application/json
@@ -163,7 +163,7 @@ content-type: application/json
 ```console
 $ curl -i -s 'http://localhost:8000/tasks?limit=2&offset=1'
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:03 GMT
+date: Sun, 02 Aug 2026 11:58:01 GMT
 server: uvicorn
 content-length: 105
 content-type: application/json
@@ -171,11 +171,23 @@ content-type: application/json
 [{"id":2,"title":"Build the CRUD API","done":false},{"id":3,"title":"Publish it to GitHub","done":false}]
 ```
 
-### 15. Stats → 200
+### 15. Sort alphabetically → 200
+```console
+$ curl -i -s 'http://localhost:8000/tasks?sort=title'
+HTTP/1.1 200 OK
+date: Sun, 02 Aug 2026 11:58:01 GMT
+server: uvicorn
+content-length: 158
+content-type: application/json
+
+[{"id":2,"title":"Build the CRUD API","done":false},{"id":3,"title":"Publish it to GitHub","done":false},{"id":1,"title":"Read the Week 2 brief","done":true}]
+```
+
+### 16. Stats → 200
 ```console
 $ curl -i -s http://localhost:8000/stats
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:04 GMT
+date: Sun, 02 Aug 2026 11:58:02 GMT
 server: uvicorn
 content-length: 29
 content-type: application/json
@@ -183,11 +195,11 @@ content-type: application/json
 {"total":3,"done":1,"open":2}
 ```
 
-### 16. Health check → 200
+### 17. Health check → 200
 ```console
 $ curl -i -s http://localhost:8000/health
 HTTP/1.1 200 OK
-date: Wed, 29 Jul 2026 09:53:04 GMT
+date: Sun, 02 Aug 2026 11:58:02 GMT
 server: uvicorn
 content-length: 15
 content-type: application/json

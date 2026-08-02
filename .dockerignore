@@ -7,6 +7,13 @@ __pycache__
 .pytest_cache
 .coverage
 htmlcov
+
+# Never bake a local database into the image - it would ship my tasks to
+# production and then be thrown away on the first redeploy anyway.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 tests
 docs
 ai-version

@@ -1,8 +1,13 @@
-"""Stage 5 - The complete CRUD API, fully documented.
+"""The complete CRUD API, fully documented.
 
-Create, Read, Update, Delete - all five task endpoints, all on an
-in-memory list. Every backend you will ever work on is this shape,
-wearing more clothes.
+Create, Read, Update, Delete - all five task endpoints, now reading and
+writing a SQLite database. Every backend you will ever work on is this
+shape, wearing more clothes.
+
+This file is worth reading as the answer to "what did the database
+change?". Almost nothing: an import, a startup hook, and one new query
+parameter. Every URL, status code and response shape predates the
+database and survived it, because nothing here knows SQL exists.
 
 FastAPI reads the type hints, docstrings and models below and writes the
 OpenAPI spec itself, which Swagger UI then renders at /docs. The
@@ -26,11 +31,13 @@ from app.store import store
 API_VERSION = "1.0"
 
 DESCRIPTION = """
-A small to-do API built for **FlyRank Backend AI Engineering, Week 2 (BE-01)**.
+A small to-do API built for **FlyRank Backend AI Engineering**, Week 2 (BE-01)
+and Week 3 (A1).
 
-Tasks live in an in-memory Python list, so **everything resets when the
-server restarts**. That is deliberate: it is the problem a database exists
-to solve, and next week's assignment solves it.
+Tasks are stored in **SQLite**, in a single file called `tasks.db`, so they
+survive a server restart. Week 2 kept them in a Python list that died with the
+process; replacing it changed no endpoint, no request body and no response —
+which is the point of the exercise.
 
 Every error comes back as `{"error": "..."}` with a meaningful status code.
 """

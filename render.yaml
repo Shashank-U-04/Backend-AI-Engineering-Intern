@@ -13,3 +13,21 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.1"
+      # Where SQLite puts tasks.db. On the free plan this is the
+      # container's own filesystem, which Render rebuilds on every deploy
+      # and every idle restart - so the hosted database resets, while a
+      # local one does not.
+      - key: TASKS_DB_PATH
+        value: /var/data/tasks.db
+
+# Uncomment on a paid plan to make the hosted data actually persist.
+# A disk is a real volume that survives redeploys, and it is also the
+# point where SQLite stops being the right answer: a disk can only attach
+# to one instance, so the moment you run two, they each have their own
+# database. That is the case for Postgres, and it is a scaling limit
+# rather than a bug.
+#
+#    disk:
+#      name: task-data
+#      mountPath: /var/data
+#      sizeGB: 1

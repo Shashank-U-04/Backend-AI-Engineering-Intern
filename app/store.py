@@ -5,9 +5,6 @@ routes in `main.py` did not have to change a line. What changed is what
 happens inside: `list_all()` used to copy a list, and now it runs a
 SELECT.
 
-Migration in progress: reads are on SQLite (Stage 1). Writes land in
-Stages 2 and 3.
-
 Two rules this module follows without exception:
 
 1. **Values go in as parameters, never as string formatting.** Every `?`

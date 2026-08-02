@@ -53,7 +53,8 @@ run "11. Empty update body → 400" "curl -i -s -X PUT $BASE/tasks/1 -H 'Content
 run "12. Filter by done → 200" "curl -i -s '$BASE/tasks?done=true'"
 run "13. Search by title → 200" "curl -i -s '$BASE/tasks?search=github'"
 run "14. Paginate → 200" "curl -i -s '$BASE/tasks?limit=2&offset=1'"
-run "15. Stats → 200" "curl -i -s $BASE/stats"
-run "16. Health check → 200" "curl -i -s $BASE/health"
+run "15. Sort alphabetically → 200" "curl -i -s '$BASE/tasks?sort=title'"
+run "16. Stats → 200" "curl -i -s $BASE/stats"
+run "17. Health check → 200" "curl -i -s $BASE/health"
 
 echo "Wrote $OUT"
