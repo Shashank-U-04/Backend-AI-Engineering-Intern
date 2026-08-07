@@ -25,9 +25,11 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Query, Response, status
 
 from app.auth import client as supabase_client
+from app.auth.errors import register_auth_error_handlers
 from app.db import init_db
 from app.errors import register_error_handlers, task_not_found
 from app.models import ErrorResponse, Task, TaskCreate, TaskUpdate
+from app.routers import auth as auth_routes
 from app.store import store
 
 logger = logging.getLogger("app")
@@ -92,6 +94,9 @@ app = FastAPI(
     license_info={"name": "MIT"},
 )
 register_error_handlers(app)
+register_auth_error_handlers(app)
+
+app.include_router(auth_routes.router)
 
 
 @app.get("/", tags=["meta"], summary="What is this API?")

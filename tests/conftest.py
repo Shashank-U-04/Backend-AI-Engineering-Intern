@@ -58,10 +58,12 @@ from pathlib import Path  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.auth.identity import get_provider  # noqa: E402
 from app.config import DB_PATH_ENV_VAR  # noqa: E402
 from app.db import init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.store import store  # noqa: E402
+from tests.fakes import FakeIdentityProvider  # noqa: E402
 
 
 def pytest_collection_modifyitems(
@@ -112,6 +114,36 @@ def fresh_db(db_path: Path) -> Path:
     init_db()
     store.reset()
     return db_path
+
+
+@pytest.fixture
+def identity() -> FakeIdentityProvider:
+    """A fresh in-memory identity provider, with no accounts on it yet."""
+    return FakeIdentityProvider()
+
+
+@pytest.fixture
+def auth_client(
+    db_path: Path, identity: FakeIdentityProvider
+) -> Iterator[TestClient]:
+    """A client whose auth routes are backed by the fake provider.
+
+    `dependency_overrides` is FastAPI's seam for exactly this. The routes
+    are not modified, mocked or patched - they ask for an
+    `IdentityProvider` the way they always do, and the app hands them a
+    different one. Every status code, every header and every response
+    body on the way out is the real thing.
+
+    The override is undone afterwards because `app` is a module-level
+    singleton shared by the whole session; leaving it in place would let
+    this fixture silently define the behaviour of tests that never asked
+    for it.
+    """
+    init_db()
+    store.reset()
+    app.dependency_overrides[get_provider] = lambda: identity
+    yield TestClient(app)
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture

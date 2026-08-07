@@ -29,9 +29,23 @@ def test_swagger_ui_is_served(client: TestClient) -> None:
 
 
 def test_openapi_lists_every_endpoint(client: TestClient) -> None:
+    """An exact set, deliberately. A new route has to be added here too.
+
+    Which is the test doing its job: publishing an endpoint is a
+    decision, and this makes it one somebody had to write down.
+    """
     paths = client.get("/openapi.json").json()["paths"]
 
-    assert set(paths) == {"/", "/health", "/tasks", "/tasks/{task_id}", "/stats", "/reset"}
+    assert set(paths) == {
+        "/",
+        "/health",
+        "/tasks",
+        "/tasks/{task_id}",
+        "/stats",
+        "/reset",
+        "/auth/signup",
+        "/auth/login",
+    }
     assert set(paths["/tasks/{task_id}"]) == {"get", "put", "delete"}
 
 
