@@ -1,6 +1,10 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-pydantic==2.10.4
+# Bumped from 2.10.4 for the Supabase SDK: storage3 and realtime both
+# require pydantic>=2.11.7, so the old pin made the whole file
+# uninstallable. Nothing in this project needed the change - it is one
+# dependency's constraint arriving through another.
+pydantic==2.13.4
 
 # Postgres driver. The [binary] extra ships a precompiled libpq, so
 # installing it needs no C compiler and no system postgres client.
