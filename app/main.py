@@ -30,6 +30,8 @@ from app.db import init_db
 from app.errors import register_error_handlers, task_not_found
 from app.models import ErrorResponse, Task, TaskCreate, TaskUpdate
 from app.routers import auth as auth_routes
+from app.routers import protected as protected_routes
+from app.routers import public as public_routes
 from app.store import store
 
 logger = logging.getLogger("app")
@@ -97,6 +99,8 @@ register_error_handlers(app)
 register_auth_error_handlers(app)
 
 app.include_router(auth_routes.router)
+app.include_router(public_routes.router)
+app.include_router(protected_routes.router)
 
 
 @app.get("/", tags=["meta"], summary="What is this API?")

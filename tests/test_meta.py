@@ -45,6 +45,8 @@ def test_openapi_lists_every_endpoint(client: TestClient) -> None:
         "/reset",
         "/auth/signup",
         "/auth/login",
+        "/public/info",
+        "/protected/profile",
     }
     assert set(paths["/tasks/{task_id}"]) == {"get", "put", "delete"}
 
