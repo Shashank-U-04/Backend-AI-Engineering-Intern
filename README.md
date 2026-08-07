@@ -206,7 +206,22 @@ curl localhost:8000/protected/profile -H "Authorization: Bearer $TOKEN"   # 200
 
 **[→ Full 15-request transcript](docs/auth-curl-transcript.md)** — signup, duplicate
 signup, wrong password, the tampered token, logout, and the same token failing
-immediately afterwards. Regenerate it with `bash scripts/auth-transcript.sh`.
+immediately afterwards. Captured live against a real Supabase project, JWTs
+redacted; regenerate it with `bash scripts/auth-transcript.sh`.
+
+The two requests worth reading are 13 and 14, one second apart:
+
+```console
+$ curl -i -s -X POST localhost:8000/auth/logout -H 'Authorization: Bearer <token>'
+HTTP/1.1 204 No Content
+
+$ curl -i -s localhost:8000/protected/profile -H 'Authorization: Bearer <token>'
+HTTP/1.1 401 Unauthorized
+{"error":"Invalid or expired token"}
+```
+
+Same token, still nowhere near its one-hour expiry. That 401 is the difference
+between a logout the server honours and one that only asks the client to forget.
 
 ### Setting up Supabase (5 minutes)
 
@@ -229,12 +244,19 @@ SUPABASE_KEY=your-anon-public-key
 `.env` is **gitignored**; [`.env.example`](.env.example) is committed with the same
 keys and placeholder values.
 
-Start the server and it says which of those two states it is in:
+Start the server and it says which of those two states it is in — both lines below
+are real output:
 
 ```console
-INFO:  Server running and connected to Supabase at https://xxxx.supabase.co (GoTrue v2.180.0)
+INFO:  Server running and connected to Supabase at https://xxxxxxxx.supabase.co (GoTrue v2.195.0)
 INFO:  Server running and not connected to Supabase: auth is switched off (set SUPABASE_URL and SUPABASE_KEY)
 ```
+
+`create_client()` performs no I/O, so "the client was built" would prove nothing.
+That first line is earned by calling GoTrue's own `/health` endpoint and reporting
+what came back, which is why the second line exists at all: a startup message
+printed unconditionally would be a log that lies on precisely the day you need it
+to be honest.
 
 The second line is not a failure. **Auth is optional infrastructure**, the same
 convention as `DATABASE_URL` and `REDIS_URL`: unset means "this feature is off",
@@ -318,7 +340,15 @@ something is allowed to depend on the answer.
 ![Swagger UI showing padlock icons beside /auth/logout, /protected/profile and /protected/dashboard, and no padlock beside /auth/signup, /auth/login, /public/info or the task endpoints](docs/swagger-auth.jpg)
 
 Click **Authorize 🔓**, paste the `access_token` from `/auth/login` (alone — Swagger
-adds the word `Bearer`), and the padlocked endpoints work from *Try it out*.
+adds the word `Bearer`), and the padlocked endpoints work from *Try it out*:
+
+![Swagger Try it out on GET /protected/profile returning 200 with the caller's id, email and created_at](docs/swagger-authorized.jpg)
+
+That is a live response from a real Supabase project — `id`, `email` and
+`created_at`, and nothing else. **The token in the curl box is redacted**, because a
+JWT is a credential and this repository is public; the session it came from was
+signed out immediately after the screenshot, and the request right after that
+returned 401.
 
 The padlock appears because the route is protected, not because a decorator was
 remembered: FastAPI derives the security scheme from the same `HTTPBearer`
