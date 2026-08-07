@@ -23,3 +23,10 @@ redis==8.1.0
 # passwords, issues JWTs and verifies them. No table in this project is
 # stored there - tasks still live in the database above.
 supabase==2.31.0
+
+# Declared explicitly because app/auth/client.py imports it directly, for
+# the GoTrue health check at startup. It would arrive anyway as a
+# dependency of supabase - which is exactly the problem: an import that
+# only works by accident of somebody else's dependency tree breaks the
+# day they swap it out. If you import it, declare it.
+httpx==0.28.1

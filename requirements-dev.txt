@@ -2,4 +2,6 @@
 
 pytest==8.3.4
 pytest-cov==6.0.0
-httpx==0.28.1
+
+# httpx is not listed here: it moved to requirements.txt, because the app
+# itself imports it now. TestClient still needs it and still gets it.
