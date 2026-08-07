@@ -152,6 +152,18 @@ def test_auth_routes_answer_503_when_supabase_is_not_configured(
     assert "not configured" in response.json()["error"]
 
 
+def test_with_auth_off_even_a_malformed_body_is_503(client: TestClient) -> None:
+    """Documenting an ordering, so it is a decision rather than a surprise.
+
+    FastAPI resolves dependencies before it validates the body, so with
+    no provider configured the request is refused before anyone judges
+    what was in it. That is the right answer - when the feature is off,
+    the body is not the reason the call failed, and answering 400 would
+    send the caller off to fix a request that was fine.
+    """
+    assert client.post("/auth/login", json={}).status_code == 503
+
+
 def test_the_task_endpoints_still_work_without_auth(client: TestClient) -> None:
     """Auth being off must not take anything else down with it."""
     assert client.get("/tasks").status_code == 200

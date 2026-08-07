@@ -207,3 +207,44 @@ jobs:
             -H 'Content-Type: application/json' -d '{}')" = 400
           test "$(code http://localhost:8000/docs)" = 200
           echo "All status codes correct."
+
+      # No SUPABASE_URL or SUPABASE_KEY exists in CI, and there never
+      # will be one - a workflow that can create accounts on a real
+      # project is a workflow that leaves real accounts behind. So this
+      # step asserts the *switched-off* behaviour, which is the part that
+      # has to keep working for everyone who clones the repo without a
+      # Supabase project of their own.
+      - name: The gates behave correctly with auth switched off
+        run: |
+          set -euo pipefail
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+          # Open with no credentials at all.
+          test "$(code http://localhost:8000/public/info)" = 200
+
+          # Locked, and refused before anything asks Supabase anything -
+          # which is why these two are 401 rather than 503.
+          test "$(code http://localhost:8000/protected/profile)" = 401
+          test "$(code http://localhost:8000/protected/dashboard)" = 401
+          test "$(code -H 'Authorization: Basic abc' http://localhost:8000/protected/profile)" = 401
+
+          # Both of these are 503, including the malformed one. FastAPI
+          # resolves dependencies before it validates the body, so the
+          # missing provider is discovered first and the request never
+          # gets as far as being judged. Asserting it here rather than
+          # quietly assuming 400: when the feature is off, the body is
+          # not the reason the request failed, and saying "bad request"
+          # would point the caller at the wrong problem.
+          #
+          # With Supabase configured the provider resolves and the body
+          # is then validated normally - tests/test_auth_signup_login.py
+          # covers that path, which is the one the assignment specifies.
+          test "$(code -X POST http://localhost:8000/auth/login \
+            -H 'Content-Type: application/json' -d '{}')" = 503
+          test "$(code -X POST http://localhost:8000/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"a@b.com","password":"password123"}')" = 503
+
+          # ...and none of that took the rest of the API down with it.
+          test "$(code http://localhost:8000/tasks)" = 200
+          echo "Auth gates correct with Supabase unconfigured."

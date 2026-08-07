@@ -5,13 +5,15 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A small REST API that manages a to-do list — create, read, update and delete tasks —
-with interactive Swagger documentation at `/docs`, and a storage layer that has now
-been swapped twice without the API noticing.
+with interactive Swagger documentation at `/docs`, a storage layer that has now
+been swapped twice without the API noticing, and **JWT authentication backed by
+Supabase**.
 
 Built for **FlyRank Internship · Backend AI Engineering**
 · Assignment BE-01 (CRUD, in-memory)
 · Assignment A1 (SQLite)
-· Assignment A3 (Postgres in Docker).
+· Assignment A3 (Postgres in Docker)
+· Assignment A4 (Supabase Auth).
 
 ```bash
 docker compose up     # API + Postgres, one command
@@ -28,6 +30,7 @@ suite passes against both remaining backends.
 ## Contents
 
 - [Quick start](#quick-start) · [Endpoints](#endpoints) · [Status codes](#status-codes)
+- [**Authentication**](#authentication-supabase) · [Setting up Supabase](#setting-up-supabase-5-minutes) · [How the guard works](#how-the-guard-works)
 - [**Running the stack**](#running-the-stack-docker--postgres) · [**What changed and what did not**](#what-changed-and-what-did-not) · [**Proving persistence**](#proving-persistence)
 - [Redis](#redis-present-but-deliberately-idle) · [Does the index help?](#does-the-index-actually-help)
 - [The database](#the-database) · [Exploring it with SQL](#exploring-it-with-sql)
@@ -92,17 +95,29 @@ curl -i http://localhost:8000/health
 
 Base URL: `http://localhost:8000`
 
-| Method | Path | Purpose | Success | Errors |
-|---|---|---|---|---|
-| `GET` | `/` | Describe the API | `200` | — |
-| `GET` | `/health` | Liveness probe | `200` | — |
-| `GET` | `/tasks` | List tasks (filter, search, paginate) | `200` | `400` bad query |
-| `GET` | `/tasks/{id}` | Get one task | `200` | `404` unknown id |
-| `POST` | `/tasks` | Create a task | `201` | `400` invalid body |
-| `PUT` | `/tasks/{id}` | Update a task | `200` | `400` invalid body · `404` unknown id |
-| `DELETE` | `/tasks/{id}` | Delete a task | `204` | `404` unknown id |
-| `GET` | `/stats` | Count tasks by state | `200` | — |
-| `POST` | `/reset` | Restore the 3 seed tasks | `200` | — |
+| Method | Path | Auth | Purpose | Success | Errors |
+|---|---|---|---|---|---|
+| `POST` | `/auth/signup` | — | Create an account | `201` | `400` missing/blank fields, or refused by Supabase |
+| `POST` | `/auth/login` | — | Exchange credentials for a JWT | `200` | `400` missing fields · `401` wrong credentials |
+| `POST` | `/auth/logout` | **Bearer** | Revoke the token server-side | `204` | `401` missing/invalid token |
+| `GET` | `/public/info` | — | Public data | `200` | — |
+| `GET` | `/protected/profile` | **Bearer** | The caller's own user record | `200` | `401` missing/invalid token |
+| `GET` | `/protected/dashboard` | **Bearer** | A second protected route | `200` | `401` missing/invalid token |
+
+Everything below predates auth and is deliberately still open — see
+[what is *not* protected](#what-is-not-protected).
+
+| Method | Path | Auth | Purpose | Success | Errors |
+|---|---|---|---|---|---|
+| `GET` | `/` | — | Describe the API | `200` | — |
+| `GET` | `/health` | — | Liveness probe | `200` | — |
+| `GET` | `/tasks` | — | List tasks (filter, search, paginate) | `200` | `400` bad query |
+| `GET` | `/tasks/{id}` | — | Get one task | `200` | `404` unknown id |
+| `POST` | `/tasks` | — | Create a task | `201` | `400` invalid body |
+| `PUT` | `/tasks/{id}` | — | Update a task | `200` | `400` invalid body · `404` unknown id |
+| `DELETE` | `/tasks/{id}` | — | Delete a task | `204` | `404` unknown id |
+| `GET` | `/stats` | — | Count tasks by state | `200` | — |
+| `POST` | `/reset` | — | Restore the 3 seed tasks | `200` | — |
 
 ### Query parameters on `GET /tasks`
 
@@ -140,16 +155,178 @@ change every existing client has to cope with.
 
 | Code | When | Body |
 |---|---|---|
-| `200 OK` | Successful read or update | The resource |
-| `201 Created` | `POST /tasks` succeeded | The new task, including its id |
-| `204 No Content` | `DELETE` succeeded | *(empty by design)* |
-| `400 Bad Request` | Missing/blank title, empty update body, bad query param | `{"error": "..."}` |
+| `200 OK` | Successful read, update, or login | The resource |
+| `201 Created` | `POST /tasks` or `POST /auth/signup` succeeded | The new task / the new user |
+| `204 No Content` | `DELETE` or `POST /auth/logout` succeeded | *(empty by design)* |
+| `400 Bad Request` | Missing/blank title or credentials, empty update body, bad query param, signup refused | `{"error": "..."}` |
+| `401 Unauthorized` | Wrong credentials, or a token that is missing, malformed, expired, invalid or signed out | `{"error": "..."}` + `WWW-Authenticate: Bearer` |
 | `404 Not Found` | No task with that id | `{"error": "Task 99 not found"}` |
+| `503 Service Unavailable` | An `/auth` or `/protected` route while Supabase is unconfigured | `{"error": "Authentication is not configured on this server"}` |
+
+The `401`s carry `WWW-Authenticate: Bearer` because RFC 9110 says they must — it is
+what tells a client to go and get a token rather than simply retry.
 
 **Every** error in this API — including unknown routes and wrong HTTP methods —
 returns the same `{"error": "..."}` envelope. FastAPI's default is `{"detail": ...}`
 with `422` for validation failures; both are reshaped centrally in
 [`app/errors.py`](app/errors.py) so no route handler has to remember it.
+
+---
+
+## Authentication (Supabase)
+
+Before this assignment the API was wide open. Six endpoints later, three of them
+need a token — and this service still never sees a password, never stores a hash
+and never signs a token itself.
+
+That work belongs to an **identity provider**, and delegating it is the
+recommendation rather than a shortcut. Rolling your own means picking a password
+hash, getting its cost factor right, storing a signing secret, and handling
+rotation, expiry, refresh and email confirmation. Each of those is a well-known
+way to leak every account you have.
+
+```
+client  ──(email, password)──▶  Supabase   checks them, issues a signed JWT
+client  ──(Bearer <jwt>)─────▶  this API   verifies it with Supabase, opens the door
+```
+
+Three curl commands, end to end:
+
+```bash
+curl -X POST localhost:8000/auth/signup -H 'Content-Type: application/json' \
+     -d '{"email":"test@example.com","password":"password123"}'          # 201
+
+TOKEN=$(curl -s -X POST localhost:8000/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"test@example.com","password":"password123"}' \
+     | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+curl localhost:8000/protected/profile -H "Authorization: Bearer $TOKEN"   # 200
+```
+
+**[→ Full 15-request transcript](docs/auth-curl-transcript.md)** — signup, duplicate
+signup, wrong password, the tampered token, logout, and the same token failing
+immediately afterwards. Regenerate it with `bash scripts/auth-transcript.sh`.
+
+### Setting up Supabase (5 minutes)
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. **Project Settings → API**: copy the **Project URL** and the **anon / public**
+   key. Not the `service_role` key — that one bypasses every rule Supabase has and
+   belongs nowhere near an application.
+3. **Authentication → Sign In / Providers → Email**: turn **Confirm email off** for
+   local testing. Leave it on and signup returns a user with no session, so login
+   answers 401 until the emailed link is clicked. The API reports this rather than
+   leaving you guessing — `POST /auth/signup` returns
+   `"email_confirmation_required": true`.
+4. Put both values in `.env`:
+
+```bash
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_KEY=your-anon-public-key
+```
+
+`.env` is **gitignored**; [`.env.example`](.env.example) is committed with the same
+keys and placeholder values.
+
+Start the server and it says which of those two states it is in:
+
+```console
+INFO:  Server running and connected to Supabase at https://xxxx.supabase.co (GoTrue v2.180.0)
+INFO:  Server running and not connected to Supabase: auth is switched off (set SUPABASE_URL and SUPABASE_KEY)
+```
+
+The second line is not a failure. **Auth is optional infrastructure**, the same
+convention as `DATABASE_URL` and `REDIS_URL`: unset means "this feature is off",
+not "crash on startup". The `/auth` and `/protected` routes answer `503`, and
+everything else works exactly as it always did — which is why the test suite and CI
+run with no Supabase project at all.
+
+### How the guard works
+
+A protected route declares its protection in its signature, and that is the entire
+security code in the file:
+
+```python
+@router.get("/dashboard")
+def dashboard(user: CurrentUser) -> dict[str, object]:
+    ...           # by the time this line runs, the token is verified
+```
+
+`CurrentUser` resolves [`app/auth/guard.py`](app/auth/guard.py), which parses the
+`Authorization` header and verifies the token with Supabase **before** the handler
+runs. `/protected/dashboard` contains no security code whatsoever — it has never
+heard of a Bearer header — and is nonetheless impossible to reach without a valid
+token.
+
+The assignment says *middleware*; a **dependency** is the better tool here.
+Middleware sees every request and has to work out from the path whether this one
+needs a token — a rule written in one place about routes defined somewhere else,
+which drifts the moment a path is renamed. A dependency travels with the route it
+protects, and it can *return* the user instead of leaving the route to fish it back
+out of the request.
+
+### Decisions worth defending
+
+1. **Verification asks Supabase, rather than checking the signature locally.**
+   Local verification would save a network hop and would keep saying yes to a
+   revoked token until it expired on its own. Asking the provider is what makes
+   logout take effect *now*. There is a test that signs a session out and watches
+   the same token stop working on the next request.
+
+2. **Logout revokes server-side.** A logout that only tells the client to forget
+   its copy leaves the token valid for the rest of its life — so anyone who already
+   copied it, which is the entire threat model, is still inside.
+
+3. **Wrong password and unknown email return the byte-identical 401.** Distinguishing
+   them turns the login endpoint into a way to ask which addresses have accounts here.
+   There is a test asserting the two responses are identical.
+
+4. **Missing and invalid are two different 401s.** `Access token required` means no
+   credential arrived; `Invalid or expired token` means one did and it was worthless.
+   A client debugging an integration needs to tell those apart.
+
+5. **The profile is the token's owner, never a parameter.** No route reads a user id
+   from a URL or a body, so there is no version of `/protected/profile` that returns
+   someone else's record. An endpoint like `/profile/{user_id}` that verifies the
+   token without comparing the two is authenticated and still wide open.
+
+6. **Responses publish three user fields, not Supabase's object.** Supabase returns
+   app metadata, provider identities and confirmation timestamps; forwarding all of
+   it would mean whatever the provider adds next silently becomes part of this API.
+
+7. **The SDK's `persist_session` and `auto_refresh_token` are turned off.** The
+   client is written for a browser, where one client belongs to one person. Here it
+   is shared by every request, so a stored session would be one user's credentials
+   in a global variable, handed to whoever asked next.
+
+### What is *not* protected
+
+`/tasks` and friends are still open to the world. That is deliberate: the assignment
+specifies which doors are locked, and quietly locking the rest would have broken
+every existing test, transcript and screenshot in this repo for a requirement nobody
+made.
+
+It is also the honest state of things — this is an API where anyone can still delete
+anyone's task. The next step, and the reason `AuthUser.id` exists, is
+**authorization**: rows owned by a user id, and a `WHERE user_id = ...` on every
+query. Authentication answers *who are you*; that question only becomes useful once
+something is allowed to depend on the answer.
+
+### Swagger UI, with the padlock
+
+![Swagger UI showing padlock icons beside /auth/logout, /protected/profile and /protected/dashboard, and no padlock beside /auth/signup, /auth/login, /public/info or the task endpoints](docs/swagger-auth.jpg)
+
+Click **Authorize 🔓**, paste the `access_token` from `/auth/login` (alone — Swagger
+adds the word `Bearer`), and the padlocked endpoints work from *Try it out*.
+
+The padlock appears because the route is protected, not because a decorator was
+remembered: FastAPI derives the security scheme from the same `HTTPBearer`
+dependency the guard uses, so the documentation cannot claim a lock the code does
+not have. [`tests/test_openapi_security.py`](tests/test_openapi_security.py) asserts
+it in both directions — every protected operation requires the scheme, and **no open
+one does**. A spec that locks everything is as wrong as one that locks nothing, and
+it is the failure nobody notices, because over-documenting a lock breaks no request.
 
 ---
 
@@ -561,7 +738,8 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-79 tests, 99% coverage, enforced by a floor of 80%.
+166 tests, 96% coverage, enforced by a floor of 80%. None of them need a database
+server, a Supabase project, or a network.
 
 **The same suite runs against both backends**, with no test edited between runs:
 
@@ -571,10 +749,30 @@ TEST_DATABASE_URL=postgresql://... pytest                # Postgres
 ```
 
 ```
-79 collected
-  SQLite   : 72 passed,  7 skipped   98.76%
-  Postgres : 66 passed, 13 skipped   98.28%   (app/storage/postgres.py: 100%)
+166 collected
+  SQLite   : 158 passed, 8 skipped   96.28%     (measured locally)
+  Postgres : run by CI on every push — the same 166, none of them edited
 ```
+
+### Testing auth without Supabase
+
+The auth tests never reach the network, and that is structural rather than a
+promise: `tests/conftest.py` blanks `SUPABASE_URL` and `SUPABASE_KEY` before the app
+is imported, so there is no credential in the environment for a test to accidentally
+use. A suite that could create real accounts on a real project would do exactly that,
+every time anyone ran `pytest`.
+
+Two seams do the work, and they test different things:
+
+- **Route tests** swap in [`tests/fakes.py`](tests/fakes.py) — an identity provider
+  in a dictionary — via `dependency_overrides`. The routes are not mocked or
+  patched; they ask for an `IdentityProvider` as they always do and get a different
+  one, so every status code, header and body on the way out is the real thing.
+- **Provider tests** hand `SupabaseIdentityProvider` a four-method stub. What is
+  being checked there is *translation*: whether Supabase issues valid JWTs is
+  Supabase's problem, whether this codebase turns their exception into the right
+  status code is mine. It is also how the awkward paths get covered — a timeout, a
+  signup that returns no user, a `None` where the SDK's type says `Optional`.
 
 The skips are deliberate and go in both directions: a handful of tests assert
 things true of one backend specifically — that a file appears on disk, that `done`
@@ -617,23 +815,42 @@ real server and asserts every status code in the CRUD cycle.
 
 ```
 app/
-  main.py         the five task endpoints + /stats, /reset, and the OpenAPI metadata
+  main.py         the task endpoints + /stats, /reset, and the OpenAPI metadata
   models.py       Pydantic models — one definition doing validation AND documentation
-  repository.py   the interface every backend must satisfy
+  repository.py   the interface every storage backend must satisfy
   store.py        picks the backend from one environment variable
   db.py           a three-line dispatcher, kept so main.py did not have to change
-  config.py       reads .env — connection strings are not code
+  config.py       reads .env — connection strings and keys are not code
   errors.py       one JSON error shape for the whole API
   storage/
     sqlite.py     the SQLite backend (no server needed)
     postgres.py   the Postgres backend (psycopg)
+  auth/
+    provider.py           the interface an identity provider must satisfy
+    supabase_provider.py  the only file that knows Supabase exists
+    identity.py           picks the provider — the auth half of store.py
+    guard.py              the dependency protected routes depend on
+    client.py             builds the SDK client; pings GoTrue at startup
+    models.py             credentials, sessions, users — on the wire
+    errors.py             auth failures as domain exceptions, mapped to HTTP once
+  routers/
+    auth.py       /auth/signup, /auth/login, /auth/logout
+    public.py     /public/info
+    protected.py  /protected/profile, /protected/dashboard
 db/
   init.sql        the Postgres schema, in one file
-tests/            79 tests, run against both backends
-docs/             screenshots, the curl transcript, the SQL exploration
+tests/            both storage backends, and auth against a fake provider
+docs/             screenshots, the curl transcripts, the SQL exploration
 ai-version/       Assignment BE-01 only — AI-generated code, quarantined
-scripts/          regenerate the curl transcript and the SQL exploration
+scripts/          regenerate the curl transcripts and the SQL exploration
 ```
+
+The auth package repeats the storage layer's shape on purpose: an interface, one
+real implementation behind it, and a single line that picks one. That is what lets
+the entire route layer be tested with no Supabase project, no credentials and no
+network — `tests/fakes.py` is an identity provider that lives in a dictionary, and
+FastAPI's `dependency_overrides` swaps it in without the routes being mocked,
+patched or modified.
 
 Two files are worth opening if you read nothing else.
 
@@ -796,6 +1013,21 @@ what the AI did better, what it got wrong, and what my prompt failed to specify.
 ---
 
 ## Assignment checklist
+
+### A4 — Supabase Auth
+
+| Requirement | Status |
+|---|---|
+| Server starts with one documented command | ✅ `pip install -r requirements.txt && uvicorn app.main:app --reload` |
+| `.env` used for Supabase keys, `.gitignore` prevents pushing it | ✅ `git add .env` is refused; [`.env.example`](.env.example) is committed |
+| `POST /auth/signup` and `POST /auth/login` talk to Supabase Auth | ✅ [`app/auth/supabase_provider.py`](app/auth/supabase_provider.py) |
+| `GET /protected/profile` extracts and verifies the bearer token | ✅ [`app/auth/guard.py`](app/auth/guard.py), verified with `auth.get_user(jwt)` |
+| Status codes: 201 signup · 200 login/read · 204 logout · 400 missing input · 401 bad token | ✅ [table above](#status-codes), all in the [transcript](docs/auth-curl-transcript.md) |
+| Auth check extracted into reusable middleware/dependency | ✅ one `CurrentUser`, used by three routes |
+| Second protected route proving the guard is reusable | ✅ `GET /protected/dashboard`, which contains no security code at all |
+| Swagger UI at `/docs` with working Bearer authorization | ✅ [screenshot](#swagger-ui-with-the-padlock), and asserted in the spec by tests |
+| Public repo, ≥6 clean commits, comprehensive README | ✅ one commit per stage |
+| *Bonus:* Stage 7 AI rematch | ➖ not attempted for this assignment |
 
 ### A3 — Postgres in Docker
 
