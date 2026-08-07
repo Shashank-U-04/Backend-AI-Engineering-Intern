@@ -11,8 +11,8 @@ def test_root_describes_the_api(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "name": "Task API",
-        "version": "1.0",
-        "endpoints": ["/tasks"],
+        "version": "1.1",
+        "endpoints": ["/tasks", "/auth", "/public/info", "/protected/profile"],
     }
 
 

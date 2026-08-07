@@ -36,22 +36,45 @@ from app.store import store
 
 logger = logging.getLogger("app")
 
-API_VERSION = "1.0"
+API_VERSION = "1.1"
 
 DESCRIPTION = """
-A small to-do API built for **FlyRank Backend AI Engineering**, Week 2 (BE-01)
-and Week 3 (A1).
+A small to-do API built for **FlyRank Backend AI Engineering** — BE-01 (CRUD),
+A1 (SQLite), A3 (Postgres in Docker) and A4 (Supabase Auth).
 
-Tasks are stored in **SQLite**, in a single file called `tasks.db`, so they
-survive a server restart. Week 2 kept them in a Python list that died with the
-process; replacing it changed no endpoint, no request body and no response —
-which is the point of the exercise.
+Tasks are stored in a database, so they survive a restart. Swapping that
+database twice changed no endpoint, no request body and no response — which was
+the point of those exercises.
+
+**Authentication.** `POST /auth/signup` then `POST /auth/login` gets you an
+`access_token`. Click **Authorize** 🔓 above, paste the token, and the padlocked
+endpoints below will work from *Try it out*.
 
 Every error comes back as `{"error": "..."}` with a meaningful status code.
 """
 
 TAGS_METADATA = [
     {"name": "meta", "description": "Service identity and health checks."},
+    {
+        "name": "auth",
+        "description": (
+            "The front gate. Create an account, exchange credentials for a JWT, "
+            "and give it back up. Supabase issues and revokes the tokens; this "
+            "API never sees a stored password."
+        ),
+    },
+    {
+        "name": "public",
+        "description": "Open to everyone. No header, no token, no account.",
+    },
+    {
+        "name": "protected",
+        "description": (
+            "Requires `Authorization: Bearer <access_token>`. Every one of these "
+            "is verified with Supabase before the handler runs — 401 if the token "
+            "is missing, malformed, expired, invalid or signed out."
+        ),
+    },
     {"name": "tasks", "description": "Full CRUD over the to-do list."},
     {"name": "extras", "description": "Counting and reseeding - the optional stage."},
 ]
@@ -109,7 +132,7 @@ def root() -> dict[str, object]:
     return {
         "name": "Task API",
         "version": API_VERSION,
-        "endpoints": ["/tasks"],
+        "endpoints": ["/tasks", "/auth", "/public/info", "/protected/profile"],
     }
 
 
