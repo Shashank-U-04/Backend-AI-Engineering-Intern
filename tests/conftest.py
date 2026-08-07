@@ -42,6 +42,16 @@ os.environ["REDIS_URL"] = TEST_REDIS_URL
 
 USING_REDIS = bool(TEST_REDIS_URL)
 
+# And Supabase, for a third and stronger reason. The other two would only
+# talk to the wrong server; this one would create real accounts on a real
+# project every time somebody runs `pytest`. The suite never reaches
+# Supabase: route tests swap in a fake identity provider, and the real
+# provider is tested against a stub SDK client. Blanking these two makes
+# that structural rather than a promise - there is no credential in the
+# environment for a test to accidentally use.
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_KEY"] = ""
+
 from collections.abc import Iterator  # noqa: E402
 from pathlib import Path  # noqa: E402
 

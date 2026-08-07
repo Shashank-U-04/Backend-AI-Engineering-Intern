@@ -14,3 +14,8 @@ python-dotenv==1.2.2
 # Redis client. Nothing in the request path uses it yet - app/cache.py
 # only pings the server - but W4 will, and the plumbing is proven now.
 redis==8.1.0
+
+# Supabase, used only as an identity provider: it signs up users, checks
+# passwords, issues JWTs and verifies them. No table in this project is
+# stored there - tasks still live in the database above.
+supabase==2.31.0

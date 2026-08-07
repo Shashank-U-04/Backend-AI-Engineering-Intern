@@ -17,16 +17,20 @@ Run it:  uvicorn app.main:app --reload
 Docs:    http://localhost:8000/docs
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query, Response, status
 
+from app.auth import client as supabase_client
 from app.db import init_db
 from app.errors import register_error_handlers, task_not_found
 from app.models import ErrorResponse, Task, TaskCreate, TaskUpdate
 from app.store import store
+
+logger = logging.getLogger("app")
 
 API_VERSION = "1.0"
 
@@ -66,7 +70,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     time - means importing this module never has the side effect of
     writing a file to disk.
     """
+    # uvicorn configures its own loggers and leaves the root one without
+    # a handler, so an app log line would go nowhere without this.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
+
     init_db()
+    logger.info("Server running and %s", supabase_client.describe())
     yield
 
 
