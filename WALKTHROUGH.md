@@ -150,7 +150,7 @@ It is called from FastAPI's **lifespan**, not at import time — so importing th
 
 ### The schema decisions
 
-See the [README](README.md#the-schema) for the annotated `CREATE TABLE`. The
+See the [database notes](docs/database.md#the-schema) for the annotated `CREATE TABLE`. The
 one-line version: `AUTOINCREMENT` so ids are never reused, `done` as `INTEGER`
 because SQLite has no boolean, `CHECK (done IN (0,1))` so the database defends that
 itself, and timestamps defaulted from the database's clock rather than Python's.
