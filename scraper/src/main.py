@@ -14,6 +14,7 @@ from config import (
     CACHE_DIR,
     CATALOGUE_PAGE_LIMIT,
     DELAY_BETWEEN_REQUESTS_SECONDS,
+    OUTPUT_DIR,
     PROJECT_DIR,
     REQUEST_TIMEOUT_SECONDS,
     START_URL,
@@ -24,6 +25,7 @@ import json
 from crawl import crawl_catalogue
 from extract import RawRecord, extract_raw_record
 from fetch import FetchError, FetchResult, PoliteFetcher
+from store import validate_records, write_outputs
 
 
 def describe(result: FetchResult) -> str:
@@ -88,9 +90,18 @@ def main() -> None:
         )
 
     print(f"detail_pages={len(records)}")
+
+    outcome = validate_records(records)
+    books_path, errors_path = write_outputs(OUTPUT_DIR, outcome)
+
+    print(f"valid={len(outcome.books)}  invalid={len(outcome.errors)}", end="")
+    print(f"  duplicates_dropped={outcome.duplicates_dropped}")
     print()
-    print("one complete raw record:")
-    print(json.dumps(records[0].as_dict(), indent=2, ensure_ascii=False))
+    print(f"wrote {books_path.relative_to(PROJECT_DIR)}")
+    print(f"wrote {errors_path.relative_to(PROJECT_DIR)}")
+    print()
+    print("one stored record:")
+    print(json.dumps(outcome.books[0].model_dump(), indent=2, ensure_ascii=False)[:420] + " ...")
     print()
     print(f"fetched: {fetcher.fetch_count}   cache hits: {fetcher.cache_hit_count}")
 
