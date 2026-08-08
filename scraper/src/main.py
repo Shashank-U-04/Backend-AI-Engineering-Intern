@@ -19,6 +19,7 @@ from config import (
     START_URL,
     USER_AGENT,
 )
+from crawl import crawl_catalogue
 from fetch import FetchError, FetchResult, PoliteFetcher
 
 
@@ -52,15 +53,23 @@ def main() -> None:
     print()
 
     try:
-        result = fetcher.fetch(START_URL)
+        catalogue = crawl_catalogue(
+            fetcher,
+            start_url=START_URL,
+            page_limit=CATALOGUE_PAGE_LIMIT,
+            on_page=lambda result: print(describe(result)),
+        )
     except FetchError as error:
-        # Stage 5 turns this into "log it and carry on". For now, one page is
-        # the whole run, so failing it is failing the run - but it fails with
-        # a sentence rather than a traceback.
+        # Stage 5 turns this into "log it and carry on". Until then a failed
+        # catalogue page is a failed run - but it fails with a sentence rather
+        # than a traceback.
         print(f"FAILED     {error}")
         raise SystemExit(1)
 
-    print(describe(result))
+    print()
+    print(f"catalogue_pages={len(catalogue.page_urls)}")
+    print(f"discovered={catalogue.discovered_count}")
+    print(f"unique_urls={catalogue.unique_count}")
     print()
     print(f"fetched: {fetcher.fetch_count}   cache hits: {fetcher.cache_hit_count}")
 
