@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# The parser tests run entirely against saved fixtures in tests/fixtures/,
+# so the suite needs no network and never touches books.toscrape.com.
+pytest==8.4.2

@@ -114,5 +114,5 @@ Built one stage at a time, each ending in a checkpoint that proves it works.
 - [x] **Stage 2** — discover three catalogue pages
 - [x] **Stage 3** — extract the raw records
 - [x] **Stage 4** — normalize, validate, store
-- [ ] **Stage 5** — survive failures, report the run
+- [x] **Stage 5** — survive failures, report the run
 - [ ] **Stage 6** — publish the evidence

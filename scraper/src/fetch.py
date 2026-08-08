@@ -33,6 +33,15 @@ MAX_CACHE_FILENAME_LENGTH = 120
 
 _UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._-]")
 
+# One retry, and only for failures where trying again could plausibly work: a
+# timeout, a dropped connection, or a 5xx saying the server broke on its side.
+#
+# A 404 is never retried - the page does not exist, and asking again will not
+# create it. Neither is a 403 - the site said no, and asking again is how a
+# polite robot turns into a pest. Both are answers, not accidents.
+MAX_ATTEMPTS = 2
+RETRY_WAIT_SECONDS = 1.0
+
 
 class FetchError(Exception):
     """A page could not be retrieved.
@@ -47,6 +56,15 @@ class FetchError(Exception):
         self.url = url
         self.reason = reason
         self.status_code = status_code
+
+    @property
+    def is_retryable(self) -> bool:
+        """Whether asking again could plausibly produce a different answer."""
+        if self.status_code is None:
+            # No status means the request never completed - a timeout or a
+            # dropped connection. Those are exactly the transient kind.
+            return True
+        return 500 <= self.status_code < 600
 
 
 @dataclass(frozen=True)
@@ -122,6 +140,7 @@ class PoliteFetcher:
 
         self.fetch_count = 0
         self.cache_hit_count = 0
+        self.retry_count = 0
 
     def fetch(self, url: str) -> FetchResult:
         """Return the page at `url`, from the cache if it is already there."""
@@ -143,17 +162,7 @@ class PoliteFetcher:
                 ),
             )
 
-        response = self._request(url)
-
-        # The status check comes before anything else touches the body. A 404
-        # page is still a page - it has HTML in it, and a parser will happily
-        # find nothing in it and report zero books rather than a problem.
-        if response.status_code != 200:
-            raise FetchError(
-                url,
-                f"HTTP {response.status_code}",
-                status_code=response.status_code,
-            )
+        response = self._request_with_one_retry(url)
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         cache_path.write_bytes(response.content)
@@ -167,6 +176,33 @@ class PoliteFetcher:
             fetched_at=datetime.now(timezone.utc),
             status_code=response.status_code,
         )
+
+    def _request_with_one_retry(self, url: str) -> requests.Response:
+        """Ask for the page, once more if the first failure looked transient."""
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                response = self._request(url)
+                # The status check comes before anything else touches the
+                # body. A 404 page is still a page - it has HTML in it, and a
+                # parser will find no books in it and report zero rather than
+                # a problem.
+                if response.status_code == 200:
+                    return response
+                error = FetchError(
+                    url,
+                    f"HTTP {response.status_code}",
+                    status_code=response.status_code,
+                )
+            except FetchError as transport_error:
+                error = transport_error
+
+            if attempt < MAX_ATTEMPTS and error.is_retryable:
+                self.retry_count += 1
+                time.sleep(RETRY_WAIT_SECONDS)
+                continue
+            raise error
+
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def _request(self, url: str) -> requests.Response:
         self._wait_turn()
