@@ -112,7 +112,7 @@ Built one stage at a time, each ending in a checkpoint that proves it works.
 - [x] **Stage 0** — classify the target
 - [x] **Stage 1** — fetch once, cache once
 - [x] **Stage 2** — discover three catalogue pages
-- [ ] **Stage 3** — extract the raw records
+- [x] **Stage 3** — extract the raw records
 - [ ] **Stage 4** — normalize, validate, store
 - [ ] **Stage 5** — survive failures, report the run
 - [ ] **Stage 6** — publish the evidence

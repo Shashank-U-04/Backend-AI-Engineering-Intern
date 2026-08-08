@@ -19,7 +19,10 @@ from config import (
     START_URL,
     USER_AGENT,
 )
+import json
+
 from crawl import crawl_catalogue
+from extract import RawRecord, extract_raw_record
 from fetch import FetchError, FetchResult, PoliteFetcher
 
 
@@ -70,6 +73,24 @@ def main() -> None:
     print(f"catalogue_pages={len(catalogue.page_urls)}")
     print(f"discovered={catalogue.discovered_count}")
     print(f"unique_urls={catalogue.unique_count}")
+    print()
+
+    records: list[RawRecord] = []
+    for book in catalogue.books:
+        result = fetcher.fetch(book.url)
+        records.append(
+            extract_raw_record(
+                result.html,
+                product_url=book.url,
+                source_page=book.source_page,
+                fetched_at=result.fetched_at,
+            )
+        )
+
+    print(f"detail_pages={len(records)}")
+    print()
+    print("one complete raw record:")
+    print(json.dumps(records[0].as_dict(), indent=2, ensure_ascii=False))
     print()
     print(f"fetched: {fetcher.fetch_count}   cache hits: {fetcher.cache_hit_count}")
 

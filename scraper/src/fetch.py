@@ -14,6 +14,7 @@ import hashlib
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -56,6 +57,7 @@ class FetchResult:
     content: bytes
     from_cache: bool
     cache_path: Path
+    fetched_at: datetime
     status_code: int | None = None
 
     @property
@@ -132,6 +134,13 @@ class PoliteFetcher:
                 content=cache_path.read_bytes(),
                 from_cache=True,
                 cache_path=cache_path,
+                # When the page really came from the site, which is what
+                # provenance is asking. "Now" would be the time this program
+                # read a file off its own disk - a timestamp that says the
+                # data is fresh when it may be a week old.
+                fetched_at=datetime.fromtimestamp(
+                    cache_path.stat().st_mtime, tz=timezone.utc
+                ),
             )
 
         response = self._request(url)
@@ -155,6 +164,7 @@ class PoliteFetcher:
             content=response.content,
             from_cache=False,
             cache_path=cache_path,
+            fetched_at=datetime.now(timezone.utc),
             status_code=response.status_code,
         )
 

@@ -30,16 +30,28 @@ NEXT_LINK_SELECTOR = "li.next a"
 
 
 @dataclass(frozen=True)
+class BookLink:
+    """A book's detail URL, and the catalogue page it was found on.
+
+    The second half is provenance: three weeks from now, "where did this
+    record come from?" has an answer that does not depend on anyone's memory.
+    """
+
+    url: str
+    source_page: str
+
+
+@dataclass(frozen=True)
 class Catalogue:
     """What the crawl found: the pages visited, and the books they pointed to."""
 
     page_urls: tuple[str, ...]
-    book_urls: tuple[str, ...]
+    books: tuple[BookLink, ...]
     discovered_count: int
 
     @property
     def unique_count(self) -> int:
-        return len(self.book_urls)
+        return len(self.books)
 
 
 def parse_page(html: str, page_url: str) -> tuple[list[str], str | None]:
@@ -72,9 +84,9 @@ def crawl_catalogue(
 ) -> Catalogue:
     """Follow the catalogue from `start_url` for at most `page_limit` pages."""
     page_urls: list[str] = []
-    discovered: list[str] = []
+    discovered_count = 0
     seen: set[str] = set()
-    unique: list[str] = []
+    unique: list[BookLink] = []
 
     next_url: str | None = start_url
 
@@ -83,20 +95,21 @@ def crawl_catalogue(
         if on_page is not None:
             on_page(result)
 
-        page_urls.append(next_url)
-        book_urls, next_url = parse_page(result.html, result.url)
+        source_page = result.url
+        page_urls.append(source_page)
+        book_urls, next_url = parse_page(result.html, source_page)
 
-        discovered.extend(book_urls)
+        discovered_count += len(book_urls)
         for url in book_urls:
             # Deduplicated here rather than with set(), because a set would
             # also throw away the catalogue's ordering - and an unstable order
             # makes every later diff of books.json unreadable.
             if url not in seen:
                 seen.add(url)
-                unique.append(url)
+                unique.append(BookLink(url=url, source_page=source_page))
 
     return Catalogue(
         page_urls=tuple(page_urls),
-        book_urls=tuple(unique),
-        discovered_count=len(discovered),
+        books=tuple(unique),
+        discovered_count=discovered_count,
     )
