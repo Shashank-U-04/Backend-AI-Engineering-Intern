@@ -53,7 +53,7 @@ came from and when — so any value can be traced back to its source.
 
 ## The politeness rules
 
-Every rule below is a constant in [`src/main.py`](src/main.py), in one place,
+Every rule below is a constant in [`src/config.py`](src/config.py), in one place,
 so the pipeline cannot drift away from what this README claims.
 
 | Rule | Value | Why |
@@ -76,8 +76,32 @@ pip install -r requirements.txt
 python src/main.py
 ```
 
-Today that prints the target classification this run operates under. Fetching,
-extraction, validation and the run report arrive in the stages that follow.
+Run it twice. The first run asks the site; the second does not:
+
+```console
+$ python src/main.py
+FETCH      200   50,469 bytes  https://books.toscrape.com/catalogue/page-1.html  -> cache/catalogue-page-1.html
+fetched: 1   cache hits: 0
+
+$ python src/main.py
+CACHE HIT     -   50,469 bytes  https://books.toscrape.com/catalogue/page-1.html  <- cache/catalogue-page-1.html
+fetched: 0   cache hits: 1
+```
+
+Delete `cache/` to force a real fetch again. Extraction, validation and the run
+report arrive in the stages that follow.
+
+### One trap worth naming
+
+The site sends `Content-Type: text/html` with **no charset**, so the HTTP
+fallback applies and `requests` guesses ISO-8859-1. The bytes are actually
+UTF-8, which means `response.text` turns every `£51.77` into `Â£51.77` — a
+corrupt price that would sail through Stage 3 as a perfectly ordinary-looking
+string and only surface as a broken number in Stage 4.
+
+So the cache stores the server's **raw bytes**, and decoding is explicit rather
+than inferred. Storing bytes also means the cached file is byte-identical to
+what the server sent, which is what makes it usable as evidence.
 
 ---
 
@@ -86,7 +110,7 @@ extraction, validation and the run report arrive in the stages that follow.
 Built one stage at a time, each ending in a checkpoint that proves it works.
 
 - [x] **Stage 0** — classify the target
-- [ ] **Stage 1** — fetch once, cache once
+- [x] **Stage 1** — fetch once, cache once
 - [ ] **Stage 2** — discover three catalogue pages
 - [ ] **Stage 3** — extract the raw records
 - [ ] **Stage 4** — normalize, validate, store

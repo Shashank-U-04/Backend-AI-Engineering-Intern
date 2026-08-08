@@ -3,71 +3,66 @@
 Target: https://books.toscrape.com, a public practice sandbox. The first three
 catalogue pages only, which is 60 books at the site's own 20-per-page limit.
 
-Stage 0 is the classification stage: no page is fetched here yet. What this
-file holds today is the set of rules the later stages are required to obey -
-who we say we are, how long we wait, how slowly we go - written down in one
-place so they cannot quietly drift apart as the pipeline grows.
+Run it with:
+
+    python src/main.py
 """
 
-from pathlib import Path
+from __future__ import annotations
 
-# --- Where we are pointed -------------------------------------------------
-
-BASE_URL = "https://books.toscrape.com/"
-
-# The catalogue's first page. Every later page is discovered by following the
-# site's own "next" link rather than by generating page-2, page-3 ourselves:
-# the site is the authority on what its pages are, and hardcoding sixty book
-# URLs would be a guess that breaks the day the catalogue is reordered.
-START_URL = "https://books.toscrape.com/catalogue/page-1.html"
-
-# Three pages, and then stop. This is a scope limit, not a technical one - the
-# site has 1000 books across 50 pages, and taking all of them would be both
-# outside the assignment and a much larger imposition on someone else's server.
-CATALOGUE_PAGE_LIMIT = 3
-
-# --- How we behave while we are there -------------------------------------
-
-# An honest user-agent naming the software and linking to its source. A site
-# owner reading their logs can see exactly who this was and how to reach them.
-# Anonymous or browser-impersonating user-agents are how a scraper becomes
-# something the site has to defend itself against.
-USER_AGENT = (
-    "FlyRankInternship-A5/1.0 "
-    "(+https://github.com/Shashank-U-04/Backend-AI-Engineering-Intern)"
+from config import (
+    CACHE_DIR,
+    CATALOGUE_PAGE_LIMIT,
+    DELAY_BETWEEN_REQUESTS_SECONDS,
+    PROJECT_DIR,
+    REQUEST_TIMEOUT_SECONDS,
+    START_URL,
+    USER_AGENT,
 )
+from fetch import FetchError, FetchResult, PoliteFetcher
 
-# A request that hangs forever is a bug that looks like a slow network. Ten
-# seconds is long enough for a slow response and short enough that a stuck
-# request fails visibly instead of silently holding the run open.
-REQUEST_TIMEOUT_SECONDS = 10
 
-# The floor between two real requests to the site. Cached reads never touch
-# the network, so they are not delayed - the delay exists to protect the
-# server, and a request that was never sent needs no protection.
-DELAY_BETWEEN_REQUESTS_SECONDS = 0.5
+def describe(result: FetchResult) -> str:
+    """One line per page: what happened, how big it was, and where it lives.
 
-# --- Where things land ----------------------------------------------------
-
-# Anchored to this file rather than to the working directory, so the scraper
-# writes to the same place whether it is run from the repo root or from here.
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-
-CACHE_DIR = PROJECT_DIR / "cache"
-OUTPUT_DIR = PROJECT_DIR / "output"
+    Deliberately never prints the HTML itself. A scraper that dumps 50 KB of
+    markup into the terminal on every run is a scraper whose actual output
+    nobody reads.
+    """
+    label = "CACHE HIT" if result.from_cache else "FETCH    "
+    status = "   -" if result.status_code is None else str(result.status_code)
+    location = result.cache_path.relative_to(PROJECT_DIR)
+    arrow = "<-" if result.from_cache else "->"
+    return (
+        f"{label}  {status}  {result.size_bytes:>7,} bytes  "
+        f"{result.url}  {arrow} {location}"
+    )
 
 
 def main() -> None:
-    """Print the target classification this run is operating under."""
-    print("Target classification")
-    print(f"  site      : {BASE_URL}")
-    print(f"  scope     : first {CATALOGUE_PAGE_LIMIT} catalogue pages only")
-    print("  robots.txt: HTTP 404 - no robots file found")
-    print(f"  user-agent: {USER_AGENT}")
-    print(f"  timeout   : {REQUEST_TIMEOUT_SECONDS}s")
-    print(f"  delay     : {DELAY_BETWEEN_REQUESTS_SECONDS}s between real requests")
-    print(f"  cache     : {CACHE_DIR}")
-    print(f"  output    : {OUTPUT_DIR}")
+    fetcher = PoliteFetcher(
+        cache_dir=CACHE_DIR,
+        user_agent=USER_AGENT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        delay_seconds=DELAY_BETWEEN_REQUESTS_SECONDS,
+    )
+
+    print(f"target : {START_URL}")
+    print(f"scope  : first {CATALOGUE_PAGE_LIMIT} catalogue pages")
+    print()
+
+    try:
+        result = fetcher.fetch(START_URL)
+    except FetchError as error:
+        # Stage 5 turns this into "log it and carry on". For now, one page is
+        # the whole run, so failing it is failing the run - but it fails with
+        # a sentence rather than a traceback.
+        print(f"FAILED     {error}")
+        raise SystemExit(1)
+
+    print(describe(result))
+    print()
+    print(f"fetched: {fetcher.fetch_count}   cache hits: {fetcher.cache_hit_count}")
 
 
 if __name__ == "__main__":
