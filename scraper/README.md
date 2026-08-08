@@ -230,6 +230,14 @@ marker, which is a fact about this site's template rather than a standard. If
 that marker disappeared while the doubling stayed, descriptions would quietly go
 back to being stored twice.
 
+A third, found by cloning this repo into a deep directory and running it:
+Windows caps a full path at 260 characters unless long paths are enabled, and
+some of this site's slugs are 74 characters long. Cache filenames are therefore
+capped at 80 characters with a digest replacing what is trimmed, and a cache
+write that fails anyway warns and lets the run continue — the page has already
+arrived and is in memory, so an unwritable cache costs speed on the next run,
+not correctness on this one.
+
 ### The site's messy HTML, and what was done about it
 
 Two traps, both found by looking at real output rather than by reading docs.

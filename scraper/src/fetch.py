@@ -27,9 +27,12 @@ import requests
 # later. Decoding is therefore explicit rather than inferred.
 SITE_ENCODING = "utf-8"
 
-# Long enough to stay readable, short enough to survive Windows' path limits
-# once the 60 book slugs arrive.
-MAX_CACHE_FILENAME_LENGTH = 120
+# Long enough to stay readable, short enough to leave room for the directory
+# it sits in. Windows caps a full path at 260 characters unless long paths are
+# switched on, and some of this site's slugs are 74 characters before the
+# "catalogue-" prefix - so a generous cap here is spent entirely on a filename
+# nobody reads to the end anyway.
+MAX_CACHE_FILENAME_LENGTH = 80
 
 _UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._-]")
 
@@ -141,6 +144,7 @@ class PoliteFetcher:
         self.fetch_count = 0
         self.cache_hit_count = 0
         self.retry_count = 0
+        self.cache_write_failures = 0
 
     def fetch(self, url: str) -> FetchResult:
         """Return the page at `url`, from the cache if it is already there."""
@@ -164,9 +168,8 @@ class PoliteFetcher:
 
         response = self._request_with_one_retry(url)
 
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(response.content)
         self.fetch_count += 1
+        self._try_to_cache(cache_path, response.content)
 
         return FetchResult(
             url=url,
@@ -176,6 +179,28 @@ class PoliteFetcher:
             fetched_at=datetime.now(timezone.utc),
             status_code=response.status_code,
         )
+
+    def _try_to_cache(self, cache_path: Path, content: bytes) -> None:
+        """Save the page, but never fail the run because saving failed.
+
+        The cache is an optimisation: the page has already arrived and is in
+        memory, so a filesystem that will not accept it costs speed and
+        politeness on the next run, not correctness on this one. Chiefly this
+        catches Windows' 260-character path limit when the repo is cloned
+        somewhere deep.
+
+        It warns rather than passing silently, because a cache that quietly
+        stopped working looks exactly like a scraper that is simply slow.
+        """
+        try:
+            self._cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path.write_bytes(content)
+        except OSError as error:
+            self.cache_write_failures += 1
+            if self.cache_write_failures == 1:
+                print(f"WARNING    could not write to the cache: {error}")
+                print("           the run continues, but every page will be "
+                      "re-fetched next time")
 
     def _request_with_one_retry(self, url: str) -> requests.Response:
         """Ask for the page, once more if the first failure looked transient."""
