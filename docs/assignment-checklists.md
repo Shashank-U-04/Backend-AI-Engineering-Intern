@@ -12,14 +12,15 @@ growing in the same repo; A5 is a separate program in [`scraper/`](../scraper/).
 | Requirement | Status |
 |---|---|
 | Target classified before collecting; robots result recorded | ✅ [`scraper/README.md`](../scraper/README.md) — robots.txt returns 404, recorded as a missing file |
-| One command processes 3 catalogue pages, discovers 60 unique URLs | ⏳ Stage 2 |
-| Eight raw fields per detail page, plus numeric `price_gbp` | ⏳ Stages 3–4 |
-| Records schema-validated before storage; failures to `errors.json` | ⏳ Stage 4 |
-| `books.json` holds exactly 60 unique records, after a rerun too | ⏳ Stage 4 |
-| Identifying user-agent, timeout, ≥500 ms delay, status check, cache | ⏳ Stage 1 (rules already fixed as constants) |
-| One broken URL logged and skipped; the run survives | ⏳ Stage 5 |
-| `run-report.json` with counts, failures, cache hits, duration | ⏳ Stage 5 |
-| Public repo, 7+ meaningful commits, 5-minute README | ⏳ Stage 6 |
+| One command processes 3 catalogue pages, discovers 60 unique URLs | ✅ `python src/main.py` → `catalogue_pages=3, discovered=60, unique_urls=60` |
+| Eight raw fields per detail page, plus numeric `price_gbp` | ✅ nine keys per record, `price_gbp` 12.84–57.31 |
+| Records schema-validated before storage; failures to `errors.json` | ✅ [`scraper/src/schema.py`](../scraper/src/schema.py), failures carry their reason |
+| `books.json` holds exactly 60 unique records, after a rerun too | ✅ 60 records, 60 unique URLs; a rerun is byte-identical by sha256 |
+| Identifying user-agent, timeout, ≥500 ms delay, status check, cache | ✅ constants in [`scraper/src/config.py`](../scraper/src/config.py) |
+| One broken URL logged and skipped; the run survives | ✅ `--break-one-url` → `failed_pages: 1`, the 60 good records survive |
+| `run-report.json` with counts, failures, cache hits, duration | ✅ [pasted in the README](../scraper/README.md#one-real-run) |
+| Public repo, 7+ meaningful commits, 5-minute README | ✅ one commit per stage |
+| *Stretch:* five parser unit tests | ✅ 19 tests against saved fixtures, run in CI, no network |
 
 ---
 

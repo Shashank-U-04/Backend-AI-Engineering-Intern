@@ -29,6 +29,31 @@ jobs:
       - name: Run tests with coverage
         run: pytest
 
+  scraper:
+    name: Scraper parser tests (A5)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scraper
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # The suite runs entirely against saved fixtures, so CI never sends a
+      # request to books.toscrape.com. A scraper's test suite hitting the live
+      # site on every push is precisely the impoliteness this assignment is
+      # about avoiding.
+      - name: Run parser tests
+        run: pytest
+
   postgres:
     name: The same tests, against Postgres
     runs-on: ubuntu-latest
