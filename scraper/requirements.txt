@@ -1,0 +1,16 @@
+# The scraper is deliberately independent of the task API in the repo root:
+# a stranger who only wants books.json should not have to install FastAPI,
+# Postgres drivers or Supabase clients to get it.
+
+# HTTP. Used for every request to the site, always with a user-agent,
+# a timeout and a status check.
+requests==2.33.1
+
+# HTML parsing. lxml is the parser it drives; it is faster and stricter than
+# the standard library's html.parser.
+beautifulsoup4==4.14.2
+lxml==6.0.2
+
+# Schema validation. A scraped page is untrusted input: every record is
+# checked against a model before it is allowed into books.json.
+pydantic==2.13.4

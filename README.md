@@ -9,15 +9,26 @@ with interactive Swagger documentation at `/docs`, a storage layer that has now
 been swapped twice without the API noticing, and **JWT authentication backed by
 Supabase**.
 
-Built for **FlyRank Internship · Backend AI Engineering**
-· Assignment BE-01 (CRUD, in-memory)
-· Assignment A1 (SQLite)
-· Assignment A3 (Postgres in Docker)
-· Assignment A4 (Supabase Auth).
+Built for **FlyRank Internship · Backend AI Engineering**.
 
 ```bash
 docker compose up     # API + Postgres, one command
 ```
+
+### The assignments in this repo
+
+The task API below is **one service that grew across four assignments** — the
+briefs call it *"the same repo growing, not a new project"*, so each assignment
+is a range of commits rather than a folder. A5 is a genuinely different program,
+so it gets its own folder.
+
+| # | Assignment | What it built | Where |
+|---|---|---|---|
+| A1 | Build your first CRUD API | The to-do API, tasks in memory | `app/` · `3fd6c4a` → `7e494a9` |
+| A2 | Connecting your CRUD to the database | Same API, storage moved to SQLite | `app/` · `a5097c3` → `c8f9e01` |
+| A3 | Containerize your stack | Same API, Postgres + Redis in Docker | `app/` · `7db6ea0` → `4467ba2` |
+| A4 | Auth — login & protect | Same API, Supabase JWT auth | `app/` · `c4eaee1` → `HEAD` |
+| A5 | The polite scraper | A scraping pipeline → checked JSON | **[`scraper/`](scraper/)** |
 
 The same five endpoints have now run on **a Python list, a SQLite file, and a
 Postgres server**. Across all three: same URLs, same request bodies, same
@@ -871,7 +882,7 @@ db/
   init.sql        the Postgres schema, in one file
 tests/            both storage backends, and auth against a fake provider
 docs/             screenshots, the curl transcripts, the SQL exploration
-ai-version/       Assignment BE-01 only — AI-generated code, quarantined
+ai-version/       Assignment A1 only — AI-generated code, quarantined
 scripts/          regenerate the curl transcripts and the SQL exploration
 ```
 
@@ -1073,7 +1084,7 @@ what the AI did better, what it got wrong, and what my prompt failed to specify.
 | *Stretch:* an index, with `EXPLAIN ANALYZE` before/after | ✅ two indexes in `init.sql`; [measurement below](#does-the-index-actually-help) |
 | *Stretch:* Redis in the compose file, pinged from the app | ✅ [`app/cache.py`](app/cache.py), [below](#redis-present-but-deliberately-idle) |
 
-### A1 — connecting the CRUD to a database
+### A2 — connecting the CRUD to a database
 
 | Requirement | Status |
 |---|---|
@@ -1092,7 +1103,7 @@ what the AI did better, what it got wrong, and what my prompt failed to specify.
 | *Extra:* statistics with `COUNT()` | ✅ `/stats` counts in SQL, not Python |
 | *Extra:* `created_at` / `updated_at` | ✅ stored and maintained; deliberately not exposed |
 
-### Week 2 · BE-01 — the CRUD API
+### A1 — the CRUD API
 
 | Requirement | Status |
 |---|---|

@@ -1,0 +1,17 @@
+# Cached HTML pages.
+#
+# The cache is the reason this scraper can be developed without being rude:
+# the site is asked once, and the next fifty runs read the saved copy. But a
+# cache is regenerable by definition - anyone who clones this repo can rebuild
+# it by running the scraper once - so committing ~63 HTML files would add
+# megabytes of noise that nobody needs and that go stale the moment the site
+# changes.
+cache/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Note what is NOT ignored: output/. The assignment asks for one sample output
+# committed as evidence, so books.json, errors.json and run-report.json are
+# tracked on purpose.
